@@ -2,7 +2,7 @@
 
 基于发送端控制的 AI 训推场景 RDMA 网络传输优化算法研究（拥塞控制 / 多路径 / 多流调度），仿真平台为 [SimAI](https://github.com/aliyun/SimAI)。
 
-研究计划与规范：[docs/research-plan.md](docs/research-plan.md)
+研究计划与规范：[docs/research-plan.md](docs/research-plan.md)　|　Git 操作规范：[docs/git-guide.md](docs/git-guide.md)
 
 ## 结构
 

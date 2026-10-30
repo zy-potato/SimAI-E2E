@@ -234,6 +234,8 @@ network-sim/                 ← Git 仓库 SimAI-E2E（main）
 
 ## 5. Git 规范
 
+> 逐场景的操作步骤、检查清单和故障救援见 [git-guide.md](git-guide.md)，本节只列要点。
+
 ### 5.1 仓库拓扑
 
 | 本地路径 | GitHub 仓库 | 分支 | 改什么 |
