@@ -89,6 +89,8 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 
 ### 1.4 已知坑（详见第 1 次分析）
 
+> 已修复的问题按统一格式记录在 [simai-fixes.md](simai-fixes.md)（FIX-001 PFC 崩溃、FIX-002 HPCC INT 偏移、FIX-003 send_lat 单位），未修复的问题见该文的“待处理问题”。
+
 1. ~~`AS_SEND_LAT` 实际单位是 µs~~ **已在 SimAI `fix/send-lat-unit` 中修正**：上游 1.7 在把延迟表改为 ns 时保留了多余的 `×1000`。修正后查表值和 `AS_SEND_LAT` 统一按 **ns** 计，并改用 `NanoSeconds()`。验证结果：新的 `AS_SEND_LAT=3000` 与旧的 `=3` 完全一致（1606.549 µs）；不设置时迭代时间从 389,322 µs 降到 1,910 µs；`=0` 为 1,522.5 µs；负值直接报错退出。**旧脚本、教程和上游文档中的 `AS_SEND_LAT=N`（按 µs 写的）需改为 `N×1000`**，修正前的实验结果不能和修正后直接比较。实验约定：训练端到端实验不设置（使用查表值），机理实验显式设置（如 `0` 或 `1000`），取值写入 manifest。
 2. 默认 conf 输出到 `/etc/astra-sim/simulation/`，该目录不存在。每次运行都应生成独立的 conf。
 3. `schedule_monitor()` 从未被调用，qlen/bw/rate/cnp 监控实际上是关闭的，需要补调用。`get_output_file_name` 的命名逻辑也需要修正。

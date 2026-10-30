@@ -205,6 +205,8 @@ scope 取 `rc1` / `rc2` / `rc3` / `infra` / `exp` / `runs` / `docs` / `submodule
 
 **提交粒度**：一个提交只做一件事；算法代码和实验数据不放在同一个提交里；每个代码提交都应能编译。
 
+**缺陷修复登记**：修改 SimAI 或其子模块中的 bug 时，先在 [simai-fixes.md](simai-fixes.md) 中登记 `FIX-NNN` 条目，commit message 末尾带上编号（如 `fix(infra): correct AS_SEND_LAT unit to ns (FIX-003)`）；push 后把 commit ID 填回条目，并更新索引表。
+
 **不进 git**：`build/`、`SimAI/bin/`、`extern/`（已在 SimAI 的 .gitignore 中）、`SimAI-runs/**/raw/`、`*.log`、`*.tr`、单个超过 50 MB 的文件。
 
 ---
@@ -216,6 +218,7 @@ scope 取 `rc1` / `rc2` / `rc3` / `infra` / `exp` / `runs` / `docs` / `submodule
 - [ ] `git st-all`：确认改动在预期的那一层，并且该层在分支上（不是 `HEAD (no branch)`）
 - [ ] `git diff --stat`：没有带进编译产物或原始数据
 - [ ] 代码改动已编译通过（`./scripts/build.sh -c ns3`）
+- [ ] 如果是 bug 修复，已在 [simai-fixes.md](simai-fixes.md) 登记 `FIX-NNN`
 
 ### push 前
 
