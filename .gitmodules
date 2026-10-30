@@ -1,0 +1,4 @@
+[submodule "SimAI"]
+	path = SimAI
+	url = https://github.com/zy-potato/SimAI-Sender.git
+	branch = e2e-main

@@ -1,0 +1,29 @@
+# SimAI-E2E
+
+基于发送端控制的 AI 训推场景 RDMA 网络传输优化算法研究（拥塞控制 / 多路径 / 多流调度），仿真平台为 [SimAI](https://github.com/aliyun/SimAI)。
+
+研究计划与规范：[docs/research-plan.md](docs/research-plan.md)
+
+## 结构
+
+| 路径 | 内容 | 仓库 |
+|---|---|---|
+| `docs/` | 开题报告、答辩 PPT、研究计划、笔记 | 本仓库 |
+| `SimAI/` | 算法与平台代码（只在这里改算法） | 子模块 → zy-potato/SimAI-Sender `e2e-main` |
+| `SimAI/ns-3-alibabacloud/` | 网络层（RDMA 网卡、交换机） | 嵌套子模块 → zy-potato/ns-3-alibabacloud-e2e `e2e-main` |
+| `SimAI-exp/` | 实验输入：环境、拓扑、负载、配置、实验规格、运行器 | 本仓库 |
+| `SimAI-runs/` | 实验输出与数据处理：manifest、汇总、图、分析脚本 | 本仓库（raw 数据不入库） |
+
+## 获取与编译
+
+```bash
+git clone --recursive https://github.com/zy-potato/SimAI-E2E.git network-sim
+cd network-sim/SimAI
+./scripts/build.sh -c ns3        # 会从 ns-3-alibabacloud 复制到 extern/.../ns3-interface 再编译
+```
+
+运行时务必显式设置 `AS_SEND_LAT`（实际单位为 µs），详见计划 §1.4。
+
+## 提交顺序
+
+ns-3 → SimAI → 根仓库，每层先 push 再更新外层的子模块指针（计划 §5.2）。

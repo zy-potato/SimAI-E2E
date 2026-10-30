@@ -1,0 +1,15 @@
+# build artifacts / editor
+build/
+.vscode/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# experiment raw outputs (regenerable; manifest + summary + figures are tracked)
+SimAI-runs/**/raw/
+SimAI-runs/**/*.log
+SimAI-runs/**/*.tr
+SimAI-exp/workloads/generated/**/*.tmp
+
+# OS
+.DS_Store
