@@ -39,10 +39,10 @@
 | 三者协同 | 未展开 | 写明：子流由内容一控速，内容三叠加其上，算法均在网卡传输层 | 代码架构按此分层 |
 | 章节映射 | 第1、2章平台与问题；3/4/5章三项内容；6章联合；7章总结 | 同阶段划分 | 沿用 PPT 的章节映射 |
 
-### 0.4 前期工作的落地状态（需要补齐）
+### 0.4 前期工作的处理口径
 
-开题报告中的“前期工作二（三类问题复现）”和“前期工作三（CC-pre 移植到 SimAI）”，其代码和实验脚本**目前不在本项目树中**：SimAI-exp、SimAI-runs 为空，ns-3 分支只有 HPCC/PFC 的修复。`~/research/archives/PICC-ns3.18` 似乎是 CC-pre 在 ns-3.18 上的前身。
-→ 阶段 0 的首要任务是把这些前期结果**迁入本仓库并能一键复现**。否则论文第 2 章的数据没有可追溯的出处。
+- **前期工作二（三类问题复现）**：代码和实验脚本不在本项目树中，不再追回。P0 在新流水线上按统一的拓扑、负载和指标口径**重新复现**，第 2 章的数据以新结果为准，保证每张图都能追溯到 `SimAI-runs/` 中的一次运行。
+- **前期工作三（CC-pre 移植）**：不再沿用。内容一与内容二、三的口径一致：从问题机理（首 RTT 队列增长模型）出发重新设计算法，以平台已有算法为基线（DCQCN、TIMELY、HPCC，必要时加 DCTCP），在 SimAI 中新增一个 `CC_MODE` 实现。
 
 ---
 
@@ -80,7 +80,7 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 | 事实 | 位置 | 对研究的影响 |
 | --- | --- | --- |
 | 一条 flow 对应一个 QP（`_QPS_PER_CONNECTION_=1`），**sport 每条流递增** | entry.h `SendFlow` | **默认行为不是“五元组每轮不变”**：每个新 flow 都会重新哈希。内容二的 ECMP 基线必须先实现“持久 QP / 固定 sport”（NCCL 的真实行为），否则问题二无法如实复现。上游有 `SimAI_qpReuse` 分支和 ns-3 `dev/qp` 分支可参考 |
-| CC 按 `CC_MODE` 分派：1 DCQCN、3 HPCC、7 TIMELY、8 DCTCP、10 HPCC-PINT | rdma-hw.cc `ReceiveAck/ReceiveCnp/AddQueuePair` | 内容一新增一个 CC_MODE（如 12=CC-pre，13=本文算法） |
+| CC 按 `CC_MODE` 分派：1 DCQCN、3 HPCC、7 TIMELY、8 DCTCP、10 HPCC-PINT | rdma-hw.cc `ReceiveAck/ReceiveCnp/AddQueuePair` | 内容一新增一个 CC_MODE（如 12=本文算法） |
 | 数据流的优先级组写死为 `pg=3`，交换机按 pg 入 8 个队列，PFC 按优先级生效 | entry.h、switch-node.cc、qbb-net-device.cc | 内容三需要把优先级从 flowTag 传到 pg，并让网卡按优先级调度、交换机按优先级出队 |
 | 网卡在 QP 之间做简单轮询 | qbb-net-device.cc `RdmaEgressQueue::GetNextQindex` | 内容三的网卡侧调度改这里 |
 | ECMP 哈希种子 = 交换机 ID，**仿真完全确定**，没有随机种子参数 | switch-node.cc `m_ecmpSeed` | “多随机种子重复实验”必须先加 SEED 配置（扰动 ECMP 种子与 ns-3 RNG） |
@@ -219,8 +219,8 @@ network-sim/                 ← Git 仓库 SimAI-E2E（main）
 
 | 阶段 | 时间 | 关键任务 | 里程碑与产出 | 论文 |
 | --- | --- | --- | --- | --- |
-| **P0 平台与问题验证** | 2026.10–12 | ①平台修复：send_lat 单位、监控、输出路径、SEED、release 编译 ②FlowAttr 通道 ③持久 QP / 固定 sport 基线 ④流级负载驱动（Incast/推理/混合）⑤指标流水线 ⑥校准 DCQCN/TIMELY/HPCC/DCTCP 基线 ⑦三类问题在新流水线上复现（替换前期数据）⑧CC-pre 迁入（CC_MODE） | tag `p0-done`；问题一/二/三的图可一键复现 | 第1章绪论、第2章相关工作与问题分析 |
-| **RC1 自适应 CC** | 2027.01–03 | 首 RTT 队列增长模型 → CC-pre 基线 → +先验起点 → +训/推分参数 → +一致性校验与回退 → +热启动；消融每一步；先验误差敏感性（N 偏差 ×0.5/×2、过期状态）；收敛性和公平性 | tag `rc1-v1`；可整理论文 1 | 第3章 |
+| **P0 平台与问题验证** | 2026.10–12 | ①平台修复：send_lat 单位、监控、输出路径、SEED、release 编译 ②FlowAttr 通道 ③持久 QP / 固定 sport 基线 ④流级负载驱动（Incast/推理/混合）⑤指标流水线 ⑥校准 DCQCN/TIMELY/HPCC/DCTCP 基线 ⑦三类问题在新流水线上复现（替换前期数据） | tag `p0-done`；问题一/二/三的图可一键复现 | 第1章绪论、第2章相关工作与问题分析 |
+| **RC1 自适应 CC** | 2027.01–03 | 首 RTT 队列增长模型 → 基础闭环控制器（RTT+ECN 预测排队时延调速）→ +先验起点 → +训/推分参数 → +一致性校验与回退 → +热启动；消融每一步；先验误差敏感性（N 偏差 ×0.5/×2、过期状态）；收敛性和公平性 | tag `rc1-v1`；可整理论文 1 | 第3章 |
 | **RC2 多路径** | 2027.04–06 | balls-into-bins 模型与仿真对照（表5）→ 静态多 QP 基线 → k 子流拆分 → sport 重映射与跨迭代复用 → 反馈分配；研究振荡、k 上限与 QP 开销、PFC 下的扩散（参考 FLB） | tag `rc2-v1`；**中期检查（2027.04–06）** | 第4章 |
 | **RC3 多流调度** | 2027.07–09 | 多优先级支持（pg 来自 FlowAttr、网卡优先级调度、交换机多队列）→ 分类与 3 级映射 → 集合通信内协同 → 动态提级与老化；饥饿、PFC 波及分析 | tag `rc3-v1`；可整理论文 2 | 第5章 |
 | **联合评估** | 2027.10 | 训推混合 70:30、50:50，分用/共用 NIC；三者全开与逐一关闭消融；开销分析 | tag `joint-v1` | 第6章 |
@@ -231,9 +231,8 @@ network-sim/                 ← Git 仓库 SimAI-E2E（main）
 1. 搭好 git 结构（本次完成）。
 2. 修复 `AS_SEND_LAT` 单位、打开监控、加 SEED、规范输出路径，然后提交到 SimAI-Sender / ns-3-e2e。
 3. 写 `run_experiment.py`、manifest 和指标脚本，再用 L1–L6 练习验证流水线。
-4. 找回前期工作代码（CC-pre、问题复现脚本），迁入仓库。
-5. 实现持久 QP 基线 + FlowAttr 通道 + 流级驱动。
-6. 用新流水线复现问题一/二/三，产出第 2 章的图。
+4. 实现持久 QP 基线 + FlowAttr 通道 + 流级驱动。
+5. 用新流水线复现问题一/二/三，产出第 2 章的图。
 
 ---
 

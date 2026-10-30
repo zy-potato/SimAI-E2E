@@ -56,7 +56,7 @@
 
 ## FIX-001 PFC 恢复（RESUME）时崩溃
 
-> 状态：已修复 ｜ 仓库与提交：ns-3-alibabacloud-e2e `5acd54a`（SimAI 指针 `6342308`） ｜ 日期：2026-10-27 ｜ 验证：修复后 PFC 场景可正常运行（开题前期工作二、三的 Incast 实验）
+> 状态：已修复 ｜ 仓库与提交：ns-3-alibabacloud-e2e `5acd54a`（SimAI 指针 `6342308`） ｜ 日期：2026-10-27 ｜ 验证：修复后 PFC 场景可正常运行（开题前期工作中的 Incast 实验）
 
 ### 1. 标题
 
@@ -297,4 +297,4 @@ IntHeader *ih = reinterpret_cast<IntHeader*>(
 | 每条流的 sport 递增（`portNumber[src][dst]++`） | `entry.h` `SendFlow` | 建模偏差（不算 bug）：与 NCCL 持久 QP 的行为不符，问题二（ECMP 冲突逐轮重复）无法如实复现 | P0 实现持久 QP / 固定 sport 基线 |
 | 数据流的 PG 写死为 3 | `entry.h` `SendFlow` | 无法区分优先级，研究内容三的前提缺失 | 随 FlowAttr 通道一起实现 |
 | `get_nic_rate()` 在没有主机节点时无返回值 | `common.h` | 未定义行为（编译警告 `-Wreturn-type`）；正常拓扑不会触发 | 低优先级 |
-| 拓扑解析只认 A100/A800/H100/H800 | `common.h` `SetupNetwork` | 其他 GPU 型号（如 H20）被当作 NONE | 用到时再修 |
+| 拓扑解析只认 A100/A800/H100/H800 | `common.h` `SetupNetwork` | 其他 GPU 型号（如 H20）被当作 NONE | 不处理：实验统一使用其中一种型号 |
