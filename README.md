@@ -7,7 +7,7 @@
 ## 结构
 
 | 路径 | 内容 | 仓库 |
-|---|---|---|
+| --- | --- | --- |
 | `docs/` | 开题报告、答辩 PPT、研究计划、笔记 | 本仓库 |
 | `SimAI/` | 算法与平台代码（只在这里改算法） | 子模块 → zy-potato/SimAI-Sender `e2e-main` |
 | `SimAI/ns-3-alibabacloud/` | 网络层（RDMA 网卡、交换机） | 嵌套子模块 → zy-potato/ns-3-alibabacloud-e2e `e2e-main` |

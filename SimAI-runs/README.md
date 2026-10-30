@@ -1,6 +1,6 @@
 # SimAI-runs：实验输出与数据处理
 
-```
+```text
 SimAI-runs/
 ├── analysis/              指标库、汇总、绘图脚本；metrics.md 写明各指标口径
 └── <exp-id>/<run-id>/

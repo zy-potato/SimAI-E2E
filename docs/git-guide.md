@@ -7,7 +7,7 @@
 
 ## 1. 仓库结构
 
-```
+```text
 network-sim/                         根仓库 → zy-potato/SimAI-E2E          分支 main
 ├── docs/  SimAI-exp/  SimAI-runs/   ← 文档、实验输入、实验输出（直接在根仓库提交）
 └── SimAI/                           子模块 → zy-potato/SimAI-Sender        分支 e2e-main
@@ -19,7 +19,7 @@ network-sim/                         根仓库 → zy-potato/SimAI-E2E          
 ```
 
 | 本地路径 | remote 名 | 指向 | 用途 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `network-sim/` | `origin` | zy-potato/SimAI-E2E | 日常 push |
 | `SimAI/` | `sender` | zy-potato/SimAI-Sender | 日常 push（`e2e-main`） |
 | `SimAI/` | `upstream` | aliyun/SimAI | 只 fetch，push 已禁用 |
@@ -164,6 +164,7 @@ git -C SimAI/ns-3-alibabacloud checkout e2e-main && git -C SimAI/ns-3-alibabaclo
 ### 场景 H：需要修改 aicb / SimCCL
 
 不要直接在 aliyun 子模块里提交（你没有 push 权限，提交只会留在本地）。步骤：
+
 1. 在 GitHub 上 fork，例如 zy-potato/SimCCL-e2e；
 2. `git -C SimAI submodule set-url SimCCL https://github.com/zy-potato/SimCCL-e2e.git`，并在 `.gitmodules` 中加上 `branch = e2e-main`；
 3. `git -C SimAI submodule sync`，进入子模块后添加 remote、建 `e2e-main` 分支，然后按场景 C 的方式由内向外提交。
@@ -175,7 +176,7 @@ git -C SimAI/ns-3-alibabacloud checkout e2e-main && git -C SimAI/ns-3-alibabaclo
 **分支命名**（在 SimAI 与 ns-3 中使用）：
 
 | 前缀 | 用途 | 例子 |
-|---|---|---|
+| --- | --- | --- |
 | `feat/` | 新算法或新功能 | `feat/rc1-prior-init`、`feat/rc2-subflow-split`、`feat/flow-driver` |
 | `fix/` | 修 bug | `fix/send-lat-unit`、`fix/monitor-schedule` |
 | `exp/` | 只为某个实验加的临时埋点，验证后合入或删除 | `exp/p0-ecmp-trace` |
@@ -185,7 +186,7 @@ git -C SimAI/ns-3-alibabacloud checkout e2e-main && git -C SimAI/ns-3-alibabaclo
 **提交信息**：`type(scope): 简短描述`，描述用英文或中文都可以，但要统一。
 
 | type | 含义 |
-|---|---|
+| --- | --- |
 | `feat` | 新功能或算法 |
 | `fix` | 修复 |
 | `exp` | 实验规格、负载、拓扑（SimAI-exp） |
@@ -195,6 +196,7 @@ git -C SimAI/ns-3-alibabacloud checkout e2e-main && git -C SimAI/ns-3-alibabaclo
 | `chore` | 子模块指针、配置、杂项 |
 
 scope 取 `rc1` / `rc2` / `rc3` / `infra` / `exp` / `runs` / `docs` / `submodule`。例子：
+
 - `feat(rc2): remap sport of slow subflow`
 - `fix(infra): call schedule_monitor in main1`
 - `exp(rc1): RC1-03 prior-error sensitivity spec`
@@ -209,18 +211,22 @@ scope 取 `rc1` / `rc2` / `rc3` / `infra` / `exp` / `runs` / `docs` / `submodule
 
 ## 5. 检查清单
 
-**提交前**
+### 提交前
+
 - [ ] `git st-all`：确认改动在预期的那一层，并且该层在分支上（不是 `HEAD (no branch)`）
 - [ ] `git diff --stat`：没有带进编译产物或原始数据
 - [ ] 代码改动已编译通过（`./scripts/build.sh -c ns3`）
 
-**push 前**
+### push 前
+
 - [ ] 按 ns-3 → SimAI → 根仓库的顺序 push（`push.recurseSubmodules check` 会拦住顺序错误）
 
-**正式实验前**
+### 正式实验前
+
 - [ ] 三层都干净，且都已 push
 
-**阶段结束**
+### 阶段结束
+
 - [ ] 根仓库打 tag 并 push tag
 
 ---
@@ -228,7 +234,7 @@ scope 取 `rc1` / `rc2` / `rc3` / `infra` / `exp` / `runs` / `docs` / `submodule
 ## 6. 常见问题与救援
 
 | 症状 | 原因 | 处理 |
-|---|---|---|
+| --- | --- | --- |
 | 子模块里 `git status` 显示 `HEAD detached at …` | `submodule update` 之后的默认状态 | 提交前先 `git switch e2e-main`。已经在 detached 状态下提交了：`git branch tmp-save`，再 `git switch e2e-main && git merge tmp-save` |
 | 提交“找不到了” | 在 detached HEAD 上提交后切换了分支 | `git reflog` 找到 commit ID，再 `git branch rescue <id>` |
 | push 报 `The following submodule paths contain changes that can not be found on any remote` | 内层没 push | 先到内层 push，再 push 外层 |

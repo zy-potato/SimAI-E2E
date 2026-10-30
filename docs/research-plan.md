@@ -14,13 +14,14 @@
 ### 0.2 问题 → 研究内容 → 验证
 
 | | 问题（前期已复现） | 研究内容 | 核心机制 | 基线 | 指标 | 主要场景 |
-|---|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- | --- |
 | 一 | 同步启动触发链路拥塞：反馈滞后 ≥1 RTT，队列先堆满、触发 PFC | **自适应拥塞控制** | 先验定起点（≈C_recv/N）→ RTT+ECN 预测排队时延闭环调速 → 训/推分参数 → 先验一致性校验与回退 → 按“通信对+阶段号”保存状态、跨迭代热启动 | DCQCN、TIMELY、HPCC | CCT、队列峰值、PFC 暂停帧数、TTFT | 训练同步 Incast；推理 P→D Incast |
 | 二 | ECMP 冲突：少量大流哈希到同一路径，五元组每轮不变，冲突逐轮重复 | **多 QP 子流多路径** | 大流按偏移拆成 k 个 QP 子流（不同 UDP sport）→ ECMP 分散 → 慢子流换 sport，无冲突映射跨迭代复用 → 按子流 ECN/RTT 把后续数据分给轻载子流（子流内有序，兼容 go-back-N） | ECMP、多 QP 静态分配 | 链路负载不均衡度、CCT、重传字节（可补 goodput） | 训练少量大流；训推混合 |
 | 三 | 大小流冲突：解码小流排在 KV Cache 大流之后，TPOT 上升 | **训推优先级多流调度** | 按类别/关键路径/所属集合通信/时延要求打标签 → 映射到高/中/低 3 级队列 → 网卡按优先级发送，同一集合通信内协调使其同时完成 → 接近 SLO 时提级，低优先级按等待时间老化 | 网卡 RR、静态双优先级、框架层调度、coflow 排序 | TTFT、TPOT 及 P99、CCT | 推理大小流混合；训推混合 |
 | 综合 | — | **联合评估** | 三者叠加：内容二的子流由内容一控速，内容三的调度叠加其上 | 各自基线组合 | CCT、TTFT、TPOT(P99)、链路利用率 | 训推混合 70:30、50:50；分用/共用网卡 |
 
 **三个拟解决的关键问题**（开题报告新增，PPT 中没有，论文各章的“设计难点”就是它们）：
+
 1. 先验与反馈的融合：先验可能不准或已过期，要求先验准时增益明显、失效时不劣于纯反馈。
 2. 仅凭主机侧反馈判断路径负载并做有序分配：避免“降速→误判轻载→回迁→再拥塞”的振荡；受 QP 资源限制；子流内要保序。
 3. 多维流属性映射到有限优先级队列：无损优先级少；严格优先级会饿死低优先级流；高优先级流量过大也会触发 PFC。
@@ -28,7 +29,7 @@
 ### 0.3 开题报告与答辩 PPT 的出入（以开题报告为准）
 
 | 项 | 答辩PPT（1026） | 开题报告（1027） | 处理 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 拟解决的关键问题 | 无 | 新增 1.3 节，共三项 | 作为各章难点 |
 | 研究方法 | 无 | 文献、理论建模（balls-into-bins、首 RTT 队列增长、队头阻塞）、仿真、对比+消融 | 理论建模要落到每章 |
 | 内容二指标 | 含 goodput | 不均衡度、CCT、重传字节 | 以报告为准，goodput 作辅助 |
@@ -50,7 +51,7 @@
 ### 1.1 四层架构与职责
 
 | 层 | 组件 | 位置 | 你需要关心的 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 负载层 | AICB | `SimAI/aicb` | 训练负载生成（Megatron/DeepSpeed/DeepSeek/Qwen3-MoE）；推理负载只支持 analytical 模式 |
 | 集合通信层 | SimCCL（mock NCCL） | `SimAI/SimCCL/src/mock/v2.30`（编译时复制进 ns-3） | 把集合通信拆成点对点流和 chunk，并生成 `flowTag` 与流间依赖 |
 | 系统层 | astra-sim-alibabacloud | `SimAI/astra-sim-alibabacloud/astra-sim` | 按层、并行组、依赖编排计算与通信；输出 EndToEnd |
@@ -59,7 +60,7 @@
 
 ### 1.2 一条流的生命周期（运行逻辑主线）
 
-```
+```text
 workload.txt ─► Workload::fire（各 GPU 一个 Sys）
    └─ 层的 fwd/ig/wg 计算 → 产生集合通信
        └─ SimCCL：集合通信 → 若干 flow（ncclFlowTag：channel/chunk/algorithm/protocol/prev_flow_ids…）
@@ -77,7 +78,7 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 ### 1.3 与三项研究内容直接相关的平台事实（已核实）
 
 | 事实 | 位置 | 对研究的影响 |
-|---|---|---|
+| --- | --- | --- |
 | 一条 flow 对应一个 QP（`_QPS_PER_CONNECTION_=1`），**sport 每条流递增** | entry.h `SendFlow` | **默认行为不是“五元组每轮不变”**：每个新 flow 都会重新哈希。内容二的 ECMP 基线必须先实现“持久 QP / 固定 sport”（NCCL 的真实行为），否则问题二无法如实复现。上游有 `SimAI_qpReuse` 分支和 ns-3 `dev/qp` 分支可参考 |
 | CC 按 `CC_MODE` 分派：1 DCQCN、3 HPCC、7 TIMELY、8 DCTCP、10 HPCC-PINT | rdma-hw.cc `ReceiveAck/ReceiveCnp/AddQueuePair` | 内容一新增一个 CC_MODE（如 12=CC-pre，13=本文算法） |
 | 数据流的优先级组写死为 `pg=3`，交换机按 pg 入 8 个队列，PFC 按优先级生效 | entry.h、switch-node.cc、qbb-net-device.cc | 内容三需要把优先级从 flowTag 传到 pg，并让网卡按优先级调度、交换机按优先级出队 |
@@ -88,7 +89,7 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 
 ### 1.4 已知坑（详见第 1 次分析）
 
-1. `AS_SEND_LAT` 实际单位是 **µs**（文档写 ns 是错的）。不设置时会查表，每条流被加上 7–25 ms 延迟，迭代时间从 1.6 ms 变成 389 ms。**每次都要显式设置**，或在 entry.h 修正单位换算。
+1. ~~`AS_SEND_LAT` 实际单位是 µs~~ **已在 SimAI `fix/send-lat-unit` 中修正**：上游 1.7 在把延迟表改为 ns 时保留了多余的 `×1000`。修正后查表值和 `AS_SEND_LAT` 统一按 **ns** 计，并改用 `NanoSeconds()`。验证结果：新的 `AS_SEND_LAT=3000` 与旧的 `=3` 完全一致（1606.549 µs）；不设置时迭代时间从 389,322 µs 降到 1,910 µs；`=0` 为 1,522.5 µs；负值直接报错退出。**旧脚本、教程和上游文档中的 `AS_SEND_LAT=N`（按 µs 写的）需改为 `N×1000`**，修正前的实验结果不能和修正后直接比较。实验约定：训练端到端实验不设置（使用查表值），机理实验显式设置（如 `0` 或 `1000`），取值写入 manifest。
 2. 默认 conf 输出到 `/etc/astra-sim/simulation/`，该目录不存在。每次运行都应生成独立的 conf。
 3. `schedule_monitor()` 从未被调用，qlen/bw/rate/cnp 监控实际上是关闭的，需要补调用。`get_output_file_name` 的命名逻辑也需要修正。
 4. `scripts/build.sh -c ns3` 会删除 `extern/.../ns3-interface` 并从 `ns-3-alibabacloud` 重新复制。**只改 `ns-3-alibabacloud`**。
@@ -98,7 +99,7 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 ### 1.5 熟悉平台的练习（建议 1–2 周，结果记入 `SimAI-exp/experiments/P0-*`）
 
 | # | 练习 | 目标产出 |
-|---|---|---|
+| --- | --- | --- |
 | L1 | 跑通 16 卡 microAllReduce（已完成冒烟测试） | 认识四类输出文件 |
 | L2 | `AS_LOG_LEVEL=DEBUG` 跟踪一个 chunk，从 SendFlow 到 qp_finish | 能画出 1.2 的时序图 |
 | L3 | 用 `detailed_flows.csv` 把 fct.txt 聚合回集合通信，算出 CCT | 第一个分析脚本 |
@@ -117,7 +118,7 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 - **三档规模**（统一放在 `SimAI-exp/topo/`，用 `topo.yaml` 记录生成参数）：
 
 | 档 | 用途 | 建议 |
-|---|---|---|
+| --- | --- | --- |
 | T-mech | 机理分析、快速迭代、参数扫描 | 16–32 台服务器（128–256 GPU）；Incast 实验对齐前期设置（144 主机、400G、32 MB 缓存）；ECMP 实验确保 `-psn ≥ 4` 且流量经过 PSW |
 | T-main | 论文主实验 | 256–512 GPU，Spectrum-X 与 AlibabaHPN 各一套 |
 | T-stress | 敏感性分析 | 改变超分比（`-apbw`）、缓存（`BUFFER_SIZE`）、链路速率 200/400G |
@@ -127,7 +128,7 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 ### 2.2 负载
 
 | 场景 | 来源 | 需要做的 | 可调参数 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 微基准 | 手写 workload.txt（单个/多个 AllReduce、AllToAll） | 生成器脚本 | 消息大小、并发组数 |
 | 训练 | AICB：`aicb/scripts/megatron_workload_with_aiob.sh` / `SimAI_training_workload_generator.py` 生成 DeepSeek、Qwen3-MoE | 无 GPU 时用预置计算时间（不启用 AIOB），并记录所用参数 | TP/EP/PP/DP、专家数、热点专家 |
 | Incast | **新增流级负载驱动** | N→1 同步注入，可设热点专家数和 ToR 分布 | N、消息大小、热点数 |
@@ -135,6 +136,7 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 | 训推混合 | astra-sim 训练负载 + 流级驱动，在同一个 ns-3 仿真中并行运行 | 两者共享仿真时钟；按 GPU 配比划分节点 | 配比 70:30 / 50:50；分用/共用 NIC |
 
 **流级负载驱动的设计要点**（阶段 0 的核心开发项）：
+
 - 入口复用 conf 中闲置的 `FLOW_FILE`（common.h 已打开 `flowf` 并读取 `flow_num`）。每行一条流：`time src dst size class prio deadline tag`。
 - 直接安装 RdmaClient，绕过 astra-sim；完成时写带 class/tag 的 FCT 记录，便于计算 TTFT/TPOT 的网络部分。
 - 与 astra-sim 共存时，sport 区间与 portNumber 要错开。
@@ -147,7 +149,7 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 ### 2.4 指标与数据处理
 
 | 层次 | 指标 | 数据源 |
-|---|---|---|
+| --- | --- | --- |
 | 应用 | 迭代时间、暴露通信时间 | `ncclFlowModel_EndToEnd.csv` |
 | 集合通信 | CCT（及与理想值之比） | `detailed_flows.csv` + fct（按 flow_id/tag 聚合） |
 | 推理 | TTFT、TPOT 的网络部分，P50/P99，SLO 达标率 | 流级驱动的 FCT 记录 |
@@ -164,7 +166,7 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 
 ### 3.1 目录职责（硬规则）
 
-```
+```text
 network-sim/                 ← Git 仓库 SimAI-E2E（main）
 ├── docs/                    开题报告、PPT、本计划、平台笔记、论文素材
 ├── SimAI/                   子模块 → SimAI-Sender（e2e-main）：只放“算法与平台代码”
@@ -182,6 +184,7 @@ network-sim/                 ← Git 仓库 SimAI-E2E（main）
 ```
 
 **规则**：
+
 1. **算法只在 SimAI（及其 ns-3 子模块）中修改**。新算法通过 `CC_MODE` 或新配置开关启用；默认行为保持不变，保证基线随时可复现。
 2. **SimAI-exp 不写结果，SimAI-runs 不写配置**。运行器从 exp 读取规格，把输出写进 runs。
 3. 每次运行都生成独立目录和 `manifest.json`，内容包括：根仓库、SimAI、ns-3 三个仓库的 commit；是否有未提交修改（dirty 标志）；spec；种子；环境变量；命令行；主机名；耗时。**working tree 不干净时不允许跑正式实验**。
@@ -202,7 +205,7 @@ network-sim/                 ← Git 仓库 SimAI-E2E（main）
 
 ### 4.1 总体逻辑
 
-```
+```text
 阶段0 基础设施与问题验证 ──► RC1 拥塞控制 ──► RC2 多路径（子流由 RC1 控速） ──► RC3 多流调度（叠加在前两者之上） ──► 联合评估 ──► 论文
         │                                                                                                         ▲
         └── FlowAttr 通道 / 流级驱动 / 持久QP基线 / 监控与指标 / 随机种子 —— 关键路径，三项内容都依赖 ──────────────┘
@@ -213,7 +216,7 @@ network-sim/                 ← Git 仓库 SimAI-E2E（main）
 ### 4.2 阶段与里程碑
 
 | 阶段 | 时间 | 关键任务 | 里程碑与产出 | 论文 |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | **P0 平台与问题验证** | 2026.10–12 | ①平台修复：send_lat 单位、监控、输出路径、SEED、release 编译 ②FlowAttr 通道 ③持久 QP / 固定 sport 基线 ④流级负载驱动（Incast/推理/混合）⑤指标流水线 ⑥校准 DCQCN/TIMELY/HPCC/DCTCP 基线 ⑦三类问题在新流水线上复现（替换前期数据）⑧CC-pre 迁入（CC_MODE） | tag `p0-done`；问题一/二/三的图可一键复现 | 第1章绪论、第2章相关工作与问题分析 |
 | **RC1 自适应 CC** | 2027.01–03 | 首 RTT 队列增长模型 → CC-pre 基线 → +先验起点 → +训/推分参数 → +一致性校验与回退 → +热启动；消融每一步；先验误差敏感性（N 偏差 ×0.5/×2、过期状态）；收敛性和公平性 | tag `rc1-v1`；可整理论文 1 | 第3章 |
 | **RC2 多路径** | 2027.04–06 | balls-into-bins 模型与仿真对照（表5）→ 静态多 QP 基线 → k 子流拆分 → sport 重映射与跨迭代复用 → 反馈分配；研究振荡、k 上限与 QP 开销、PFC 下的扩散（参考 FLB） | tag `rc2-v1`；**中期检查（2027.04–06）** | 第4章 |
@@ -239,7 +242,7 @@ network-sim/                 ← Git 仓库 SimAI-E2E（main）
 ### 5.1 仓库拓扑
 
 | 本地路径 | GitHub 仓库 | 分支 | 改什么 |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `network-sim/` | zy-potato/SimAI-E2E | `main` | docs、SimAI-exp、SimAI-runs，以及子模块指针 |
 | `network-sim/SimAI/` | zy-potato/SimAI-Sender | `e2e-main`（`master` 跟随 upstream） | astra-sim 前端、FlowAttr、子模块指针 |
 | `SimAI/ns-3-alibabacloud/` | zy-potato/ns-3-alibabacloud-e2e | `e2e-main` | RdmaHw / QbbNetDevice / SwitchNode 等网络层算法 |
@@ -260,7 +263,7 @@ network-sim/                 ← Git 仓库 SimAI-E2E（main）
 ## 6. 风险与对策
 
 | 风险 | 对策 |
-|---|---|
+| --- | --- |
 | 平台默认行为与真实网卡不符（sport 每流递增、pg 写死） | 阶段 0 明确基线建模，并在论文中说明 |
 | 前期结果无法在新流水线上复现 | 先复现再推进；结论差异记录在 P0 实验 README |
 | 大规模包级仿真太慢 | 用 T-mech 规模迭代，只对主图跑 T-main；用 release 编译加 MTP 多线程；多进程跑实验矩阵 |

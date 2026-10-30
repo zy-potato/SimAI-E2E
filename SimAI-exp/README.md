@@ -3,7 +3,7 @@
 只放“定义一次实验所需的一切”，不写任何结果（结果写到 `../SimAI-runs/`）。
 
 | 目录 | 内容 |
-|---|---|
+| --- | --- |
 | `env/` | 编译脚本、环境变量（`AS_SEND_LAT` 等，单位 µs）、Python 依赖 |
 | `configs/` | `SimAI.conf` 模板与各 CC / 算法参数片段（输出路径由运行器填写，不再使用 `/etc/astra-sim`） |
 | `topo/` | 拓扑生成参数 `topo.yaml` 与生成的拓扑文件（T-mech / T-main / T-stress） |
