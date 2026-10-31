@@ -1,0 +1,28 @@
+# Baseline check of the monitor pipeline: every congestion control on one cross-server all-reduce.
+id: P0-00-monitor-check
+topology: topo/Spectrum-X_16g_8gps_400Gbps_H100
+workload: workloads/generated/p0-monitor/allreduce_16g.txt
+conf_template: configs/base.conf
+threads: 4
+timeout_s: 600
+seeds: 1
+env:
+  AS_SEND_LAT: 3000
+conf:
+  # Sampling window and intervals in us. MON_END must be finite: it also ends a stalled run.
+  MON_START: 0
+  MON_END: 100000
+  QLEN_MON_INTERVAL: 1
+  BW_MON_INTERVAL: 10
+  QP_MON_INTERVAL: 1
+cases:
+  - name: dcqcn
+    conf: {CC_MODE: 1}
+  - name: hpcc
+    conf: {CC_MODE: 3}
+  - name: timely
+    conf: {CC_MODE: 7}
+  - name: dctcp
+    conf: {CC_MODE: 8}
+  - name: hpcc-pint
+    conf: {CC_MODE: 10}

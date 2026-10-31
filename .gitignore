@@ -7,6 +7,7 @@ __pycache__/
 
 # experiment raw outputs (regenerable; manifest + summary + figures are tracked)
 SimAI-runs/**/raw/
+SimAI-runs/**/*.old-*/
 SimAI-runs/**/*.log
 SimAI-runs/**/*.tr
 SimAI-exp/workloads/generated/**/*.tmp

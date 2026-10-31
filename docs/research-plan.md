@@ -83,20 +83,21 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 | CC 按 `CC_MODE` 分派：1 DCQCN、3 HPCC、7 TIMELY、8 DCTCP、10 HPCC-PINT | rdma-hw.cc `ReceiveAck/ReceiveCnp/AddQueuePair` | 内容一新增一个 CC_MODE（如 12=本文算法） |
 | 数据流的优先级组写死为 `pg=3`，交换机按 pg 入 8 个队列，PFC 按优先级生效 | entry.h、switch-node.cc、qbb-net-device.cc | 内容三需要把优先级从 flowTag 传到 pg，并让网卡按优先级调度、交换机按优先级出队 |
 | 网卡在 QP 之间做简单轮询 | qbb-net-device.cc `RdmaEgressQueue::GetNextQindex` | 内容三的网卡侧调度改这里 |
-| ECMP 哈希种子 = 交换机 ID，**仿真完全确定**，没有随机种子参数 | switch-node.cc `m_ecmpSeed` | “多随机种子重复实验”必须先加 SEED 配置（扰动 ECMP 种子与 ns-3 RNG） |
+| ECMP 哈希种子 = 交换机 ID，没有随机种子参数；结果**并不确定**（CC 生效时同一命令多次运行结果不同） | switch-node.cc `m_ecmpSeed` | “多随机种子重复实验”必须先加 SEED 配置（扰动 ECMP 种子与 ns-3 RNG） |
 | `ncclFlowTag` 定义在 astra-sim | `astra-sim/system/AstraNetworkAPI.hh` | 流属性先验（FlowAttr）的通道：flowTag → SendFlow → RdmaClient → QP |
 | Rail-optimized 拓扑中，同 rail 的跨机流量只过 ASW，不经过 PSW | gen_Topo_Template.py | 要复现 ECMP 冲突，流量必须经过 PSW（跨 rail / 跨 segment / 非 rail 拓扑），而且 `-psn ≥ 2` |
 
 ### 1.4 已知坑（详见第 1 次分析）
 
-> 已修复的问题按统一格式记录在 [simai-fixes.md](simai-fixes.md)（FIX-001 PFC 崩溃、FIX-002 HPCC INT 偏移、FIX-003 send_lat 单位），未修复的问题见该文的“待处理问题”。
+> 已修复的问题按统一格式记录在 [simai-fixes.md](simai-fixes.md)（FIX-001 至 FIX-008），未修复的问题见该文的“待处理问题”。
 
 1. ~~`AS_SEND_LAT` 实际单位是 µs~~ **已在 SimAI `fix/send-lat-unit` 中修正**：上游 1.7 在把延迟表改为 ns 时保留了多余的 `×1000`。修正后查表值和 `AS_SEND_LAT` 统一按 **ns** 计，并改用 `NanoSeconds()`。验证结果：新的 `AS_SEND_LAT=3000` 与旧的 `=3` 完全一致（1606.549 µs）；不设置时迭代时间从 389,322 µs 降到 1,910 µs；`=0` 为 1,522.5 µs；负值直接报错退出。**旧脚本、教程和上游文档中的 `AS_SEND_LAT=N`（按 µs 写的）需改为 `N×1000`**，修正前的实验结果不能和修正后直接比较。实验约定：训练端到端实验不设置（使用查表值），机理实验显式设置（如 `0` 或 `1000`），取值写入 manifest。
-2. 默认 conf 输出到 `/etc/astra-sim/simulation/`，该目录不存在。每次运行都应生成独立的 conf。
-3. `schedule_monitor()` 从未被调用，qlen/bw/rate/cnp 监控实际上是关闭的，需要补调用。`get_output_file_name` 的命名逻辑也需要修正。
+2. ~~默认 conf 输出到 `/etc/astra-sim/simulation/`~~ **由运行器解决**：`run_experiment.py` 为每次运行生成 conf，输出都在运行目录下；路径打不开时立即报错。
+3. ~~监控从未启动、命名错误、数值截断~~ **已修复**（FIX-004 至 FIX-008）。监控文件的位置和格式见 `SimAI-runs/README.md`。
 4. `scripts/build.sh -c ns3` 会删除 `extern/.../ns3-interface` 并从 `ns-3-alibabacloud` 重新复制。**只改 `ns-3-alibabacloud`**。
 5. 当前是 debug 编译（`-d debug --enable-mtp`），大规模实验建议改为 optimized。
-6. 拓扑解析只认 A100/A800/H100/H800。
+6. 拓扑解析只认 A100/A800/H100/H800；实验统一使用其中一种型号。
+7. **仿真结果对极小扰动非常敏感**：`AS_SEND_LAT` 只改 1 ns 或开关监控，单次结果都会变化（HPCC 结束时间实测在 2.32–2.45 ms 之间），但没有系统性偏差。因此不能用单次运行比较算法，对照组的监控设置必须相同（详见 simai-fixes.md“监控对仿真轨迹的影响”）。
 
 ### 1.5 熟悉平台的练习（建议 1–2 周，结果记入 `SimAI-exp/experiments/P0-*`）
 
@@ -156,7 +157,7 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 | 集合通信 | CCT（及与理想值之比） | `detailed_flows.csv` + fct（按 flow_id/tag 聚合） |
 | 推理 | TTFT、TPOT 的网络部分，P50/P99，SLO 达标率 | 流级驱动的 FCT 记录 |
 | 流 | FCT slowdown（FCT/standalone_fct）分布 | fct.txt 第 7、8 列 |
-| 网络 | 队列峰值和时序、PFC 暂停帧数和时长、CNP 数 | qlen/pfc/cnp 监控（需打开） |
+| 网络 | 队列峰值和时序、PFC 暂停帧数和时长、CNP 数 | `raw/monitor/` 下的 qlen、pfc、cnp |
 | 路径 | 链路负载不均衡度（如同层上行链路字节数的 max/mean、CoV）、重传字节 | bw 监控（端口级）、NACK/重传计数（需埋点） |
 | 开销 | QP 数、每流状态量、仿真耗时 | 埋点 + manifest |
 
@@ -197,7 +198,7 @@ network-sim/                 ← Git 仓库 SimAI-E2E（main）
 
 1. 在 `experiments/<id>/README.md` 写假设、自变量、预期结果。
 2. 写 `spec.yaml`：拓扑、负载、conf 片段、变量矩阵、种子。
-3. `tools/run_experiment.py <id>` 生成 `SimAI-runs/<id>/<run-id>/` 并多进程运行。
+3. `python3 SimAI-exp/tools/run_experiment.py <id>` 生成 `SimAI-runs/<id>/<run-id>/` 并运行（`--jobs N` 并行）。
 4. `SimAI-runs/analysis/` 的脚本生成 summary 和图。
 5. 在实验 README 中补上结论，然后 commit。
 
@@ -229,8 +230,8 @@ network-sim/                 ← Git 仓库 SimAI-E2E（main）
 ### 4.3 建议的近期待办（P0，按依赖顺序）
 
 1. 搭好 git 结构（本次完成）。
-2. 修复 `AS_SEND_LAT` 单位、打开监控、加 SEED、规范输出路径，然后提交到 SimAI-Sender / ns-3-e2e。
-3. 写 `run_experiment.py`、manifest 和指标脚本，再用 L1–L6 练习验证流水线。
+2. 修复 `AS_SEND_LAT` 单位（已完成）、打开监控并统一格式（已完成）、规范输出路径（已完成）、查清结果不确定的根因并加 SEED（下一步）。
+3. `run_experiment.py`、manifest、`analysis/monitor.py` 已完成；继续写指标汇总脚本，再用 L1–L6 练习验证流水线。
 4. 实现持久 QP 基线 + FlowAttr 通道 + 流级驱动。
 5. 用新流水线复现问题一/二/三，产出第 2 章的图。
 

@@ -22,7 +22,14 @@ cd network-sim/SimAI
 ./scripts/build.sh -c ns3        # 会从 ns-3-alibabacloud 复制到 extern/.../ns3-interface 再编译
 ```
 
-运行时务必显式设置 `AS_SEND_LAT`（实际单位为 µs），详见计划 §1.4。
+## 运行实验
+
+```bash
+python3 SimAI-exp/tools/run_experiment.py P0-00-monitor-check          # 运行
+python3 SimAI-runs/analysis/monitor.py SimAI-runs/P0-00-monitor-check/dcqcn_s1   # 查看
+```
+
+结果目录和监控文件格式见 [SimAI-runs/README.md](SimAI-runs/README.md)，实验配置见 [SimAI-exp/README.md](SimAI-exp/README.md)。`AS_SEND_LAT` 的单位是 ns。
 
 ## 提交顺序
 

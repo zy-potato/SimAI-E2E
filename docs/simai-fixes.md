@@ -20,6 +20,11 @@
 | FIX-001 | PFC 恢复（RESUME）时崩溃 | 网络层 | ns-3 / `qbb-net-device.cc` | 已修复 | ns-3 `5acd54a` | 2026-10-27 |
 | FIX-002 | HPCC 交换机 INT 写入偏移错误 | 网络层 | ns-3 / `switch-node.cc` | 已修复 | ns-3 `5acd54a` | 2026-10-27 |
 | FIX-003 | `AS_SEND_LAT` 时间单位错误（多乘 1000） | 前端 | SimAI / `entry.h` | 已修复 | SimAI `411c4e1` | 2026-10-30 |
+| FIX-004 | 监控从未启动，且卡住的实验会被当成成功 | 前端 | SimAI / `common.h`、`entry.h`、`AstraSimNetwork.cc` | 已修复 | SimAI `5b269de` | 2026-10-30 |
+| FIX-005 | 监控文件命名错误 | 前端 | SimAI / `common.h` | 已修复 | SimAI `5b269de` | 2026-10-30 |
+| FIX-006 | 监控数值错误（速率截断、计数器未初始化） | 网络层 | ns-3 / `rdma-hw.cc`、`switch-node.cc` | 已修复 | ns-3 `c05e7b1` | 2026-10-30 |
+| FIX-007 | CNP 计数不准确 | 网络层 | ns-3 / `rdma-hw.cc` | 已修复 | ns-3 `c05e7b1` | 2026-10-30 |
+| FIX-008 | 监控文件格式不统一，队列文件冗余且多优先级下会漏记 | 两层 | ns-3、SimAI | 已修复 | ns-3 `c05e7b1`、SimAI `5b269de` | 2026-10-30 |
 
 ## 条目模板
 
@@ -284,17 +289,356 @@ IntHeader *ih = reinterpret_cast<IntHeader*>(
 
 ---
 
+## FIX-004 监控从未启动，且卡住的实验会被当成成功
+
+> 状态：已修复 ｜ 仓库与提交：SimAI `5b269de` ｜ 日期：2026-10-30 ｜ 验证：30 个场景逐点对比真值全部通过，见文末“FIX-004 至 FIX-008 的验证”
+
+### 1. 标题
+
+`schedule_monitor()` 没有任何调用点，队列、带宽、速率、CNP 监控都不产生数据；同时，工作负载卡住时进程仍返回 0，看起来像成功。
+
+### 2. 出错位置
+
+- 仓库：`SimAI`
+- 文件：`astra-sim-alibabacloud/astra-sim/network_frontend/ns3/common.h`（`schedule_monitor()`、`monitor_*()`）、`entry.h`（`main1()`）、`AstraSimNetwork.cc`（`main()`）
+
+### 3. 出错原因
+
+- 上游定义了监控函数，但 `main1()` 没有调用。
+- 监控函数每次都无条件重新调度自己；`MON_END` 被读入却没有使用。
+- 正常结束的唯一路径是 `Sys` 析构 → `sim_finish()` → `exit(0)`。如果事件队列先耗尽，`Simulator::Run()` 返回后 `main()` 同样 `return 0`。
+
+### 4. 出错后果
+
+- **实测**：没有 qlen、bw、rate、cnp 文件，拥塞控制基线无法分析。
+- **实测**：工作负载卡住时，不开监控的进程返回 0，FCT 只有一部分（`stuck_nomon`：`rc=0`，无 `sim_finish`）。
+- **实测**：只补一行调用的话，工作负载卡住时仿真会一直空转（45 秒后被超时杀掉）。
+- **实测**：上游默认的 10 ms 采样间隔在约 2 ms 的仿真中，队列和带宽文件只有表头。
+- **实测（因此暴露的上游限制）**：`AS_NVLS_ENABLE=1` 配跨服务器的 16 GPU 组时，一条流都不发；旧版本返回 0，现在返回 2。
+
+### 5. 修改方案
+
+- 新增 `ENABLE_MONITOR`（默认 0，保持上游默认行为），开启时在 `main1()` 中调用 `schedule_monitor()`。
+- `MON_END` 生效：下一次采样超过它就不再调度。卡住的实验因此能让事件队列耗尽并退出。
+- `Run()` 返回意味着工作负载没有完成：打印错误并返回 2。
+- 结束时写 `meta.csv`，记录结束状态、采样窗口和最后采样时刻，分析时据此确定时间范围。
+- 所有输出文件打开失败时立即报错退出（原来靠 `assert` 或根本不检查，往空指针写会崩溃）。
+- 带宽首次采样只记录基线，否则 `MON_START > 0` 时第一行会把此前所有字节算进一个区间。
+
+**对已有结果的影响**：不开监控时，确定性负载的 FCT 和端到端结果与修改前逐字节相同。开监控见文末说明。
+
+**使用注意**：`MON_END` 必须设成有限值；运行器还有墙钟超时兜底。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码：entry.h main1()
+SetupNetwork(qp_finish,send_finish);
+
+// 原代码：common.h，以 qlen 为例
+Simulator::Schedule(MicroSeconds(qlen_mon_interval), &monitor_qlen, qlen_output, n);
+
+// 原代码：AstraSimNetwork.cc main()
+Simulator::Run();
+Simulator::Stop(Seconds(2000000000));
+Simulator::Destroy();
+// ...
+return 0;
+```
+
+```cpp
+// 修复后：entry.h main1()
+SetupNetwork(qp_finish,send_finish);
+if (enable_monitor)
+  schedule_monitor();
+
+// 修复后：common.h，以 qlen 为例
+fflush(qlen_output);
+qlen_last_tick = Simulator::Now().GetTimeStep();
+if(monitor_should_continue(qlen_mon_interval))
+  Simulator::Schedule(MicroSeconds(qlen_mon_interval), &monitor_qlen, qlen_output, n);
+
+// 修复后：AstraSimNetwork.cc main()
+Simulator::Run();
+// A finished workload leaves through sim_finish(); reaching this line means the
+// event queue drained while some collectives were still waiting.
+finish_monitor("incomplete");
+std::cerr << "simulation stopped before the workload finished" << std::endl;
+Simulator::Stop(Seconds(2000000000));
+Simulator::Destroy();
+// ...
+return 2;
+```
+
+---
+
+## FIX-005 监控文件命名错误
+
+> 状态：已修复 ｜ 仓库与提交：SimAI `5b269de` ｜ 日期：2026-10-30 ｜ 验证：同 FIX-004
+
+### 1. 标题
+
+监控文件名由 conf 文件名拼接而来，得到无扩展名的错乱名字，conf 文件名较短时直接崩溃。
+
+### 2. 出错位置
+
+- 仓库：`SimAI`
+- 文件：`astra-sim-alibabacloud/astra-sim/network_frontend/ns3/common.h`
+- 函数：`get_output_file_name()` 及其在 `ReadConf()` 中的 4 处调用
+
+### 3. 出错原因
+
+函数去掉输出路径末尾 4 个字符，再拼上 conf 文件名跳过前 6 个字符的部分。这是给 `config_xxx.txt` 这种命名设计的，与 SimAI 的 conf 命名不符。
+
+### 4. 出错后果
+
+实测：
+
+| conf 文件名 | 结果 |
+| --- | --- |
+| `SimAI.conf` | `llama_hpn7_qlenconf` |
+| `run1.conf` | `llama_hpn7_qlenonf` |
+| `a.cf` | 启动时 `std::out_of_range` 崩溃 |
+
+### 5. 修改方案
+
+删除该函数，conf 里写什么路径就用什么路径，与 `FCT_OUTPUT_FILE` 等配置项一致。文件名的统一由运行器保证，见 `SimAI-runs/README.md`。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码
+string get_output_file_name(string config_file, string output_file){
+	auto idx = config_file.find_last_of('/');
+	string ans = output_file.substr(0, output_file.length()-4) + config_file.substr(idx+7);
+	return ans;
+}
+// ReadConf()
+conf >> qlen_mon_file;
+qlen_mon_file = get_output_file_name(network_conf, qlen_mon_file);
+```
+
+```cpp
+// 修复后：删除 get_output_file_name()
+// ReadConf()
+conf >> qlen_mon_file;
+```
+
+---
+
+## FIX-006 监控数值错误（速率截断、计数器未初始化）
+
+> 状态：已修复 ｜ 仓库与提交：ns-3-alibabacloud-e2e `c05e7b1` ｜ 日期：2026-10-30 ｜ 验证：同 FIX-004
+
+### 1. 标题
+
+速率和流大小被按 32 位打印，数值错误且无法还原；`SwitchNode` 的监控基线未初始化。
+
+### 2. 出错位置
+
+- 仓库：`ns-3-alibabacloud`
+- 文件：`simulation/src/point-to-point/model/rdma-hw.cc`（`PrintQPRate()`）、`switch-node.cc`（构造函数）
+
+### 3. 出错原因
+
+- `m_rate.GetBitRate()` 和 `m_size` 是 64 位，格式串用的是 `%u`。
+- `SwitchNode` 构造函数没有初始化 `last_txBytes`、`last_port_qlen`（`NVSwitchNode` 初始化了）。
+
+### 4. 出错后果
+
+- **实测**：400 Gbps 显示为 `568041472`，2880 Gbps 显示为 `2371911680`，DCQCN 降速后的中间值同样错误。高位已丢失，事后无法还原。
+- **推导**：基线未初始化属于未定义行为，内存非零时第一次带宽采样会算错。本次测试中未观察到。
+
+### 5. 修改方案
+
+格式串改为 `%lu`；构造函数初始化所有监控基线。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码
+fprintf(rate_output, "%lu, %u, %u, %u, %u, %u, %u\n", Simulator::Now().GetTimeStep(), qp->m_src, qp->m_dest, qp->sport, qp->dport, qp->m_size, qp->m_rate.GetBitRate());
+
+for (uint32_t i = 0; i < pCnt; i++)
+	m_txBytes[i] = 0;
+```
+
+```cpp
+// 修复后
+fprintf(rate_output, "%lu,%u,%u,%u,%u,%lu,%lu\n", Simulator::Now().GetTimeStep(), qp->m_src, qp->m_dest, qp->sport, qp->dport, qp->m_size, qp->m_rate.GetBitRate());
+
+for (uint32_t i = 0; i < pCnt; i++){
+	m_txBytes[i] = 0;
+	last_txBytes[i] = 0;
+	for (uint32_t j = 0; j < qCnt; j++)
+		last_qlen[i][j] = 0;
+}
+```
+
+---
+
+## FIX-007 CNP 计数不准确
+
+> 状态：已修复 ｜ 仓库与提交：ns-3-alibabacloud-e2e `c05e7b1` ｜ 日期：2026-10-30 ｜ 验证：所有场景中每个 QP 的 `cnp_total` 严格为 1、2、…、N，且与 QP 结束时的计数一致
+
+### 1. 标题
+
+定时采样会漏掉 QP 结束前收到的 CNP；搭载在完成 ACK 上的 CNP 还会让计数从 1 重新开始。
+
+### 2. 出错位置
+
+- 仓库：`ns-3-alibabacloud`
+- 文件：`simulation/src/point-to-point/model/rdma-hw.cc`（`ReceiveAck()`、`DeleteQueuePair()`、`PrintQPCnpNumber()`）、`rdma-hw.h`、`rdma-queue-pair.h`
+
+### 3. 出错原因
+
+- CNP 总数只在采样时刻写出，QP 在下一次采样前结束，这部分就丢了。
+- `ReceiveAck()` 先调用 `QpComplete()`，其中 `DeleteQueuePair()` 删除了 `qp_cnp[key]`；紧接着处理 CNP 时 `qp_cnp[key]++` 又把它新建成 1。
+
+### 4. 出错后果
+
+- **实测**：一次 DCQCN 运行中真实 CNP 为 390，采样记录为 388。
+- **实测**：另一次运行有 7 个 CNP 落在完成 ACK 上，3 个 QP 出现 `1, 1` 这样的重复序列。
+
+### 5. 修改方案
+
+- 计数放到 QP 对象上（`m_cnp_count`），处理过程中 QP 对象始终有效。
+- `cnp.csv` 改为事件日志：每收到一个 CNP 写一行，时间戳精确到 ns，因此不受 `QP_MON_INTERVAL`、`MON_START`、`MON_END` 影响，覆盖全程。
+- 删除不再使用的 `qp_cnp`、`last_qp_cnp`、`PrintQPCnpNumber()`。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码
+if (cnp){
+	uint64_t key = GetQpKey(qp->dip.Get(), qp->sport, qp->m_pg);
+	qp_cnp[key]++; // update for the number of cnp this qp has received
+```
+
+```cpp
+// 修复后
+if (cnp){
+	// counted on the qp: the ack that completes a qp can carry a CNP, and the qp has left m_qpMap by then
+	qp->m_cnp_count++;
+	if(m_cnp_output != nullptr){
+		// one row per CNP: a sampled counter would lose the CNPs received just before a qp finishes
+		fprintf(m_cnp_output, "%lu,%u,%u,%u,%u,%lu,%u\n", Simulator::Now().GetTimeStep(), qp->m_src, qp->m_dest, qp->sport, qp->dport, qp->m_size, qp->m_cnp_count);
+		fflush(m_cnp_output);
+	}
+```
+
+---
+
+## FIX-008 监控文件格式不统一，队列文件冗余且多优先级下会漏记
+
+> 状态：已修复 ｜ 仓库与提交：ns-3-alibabacloud-e2e `c05e7b1`、SimAI `5b269de` ｜ 日期：2026-10-30 ｜ 验证：同 FIX-004
+
+### 1. 标题
+
+字段名和分隔符不统一、没有单位；`qlen` 每次写满 8 个队列；端口号无法对应到链路；多优先级下队列变化可能漏记。
+
+### 2. 出错位置
+
+- 仓库：`ns-3-alibabacloud`：`switch-node.{cc,h}`、`nvswitch-node.{cc,h}`（`PrintSwitchQlen()`、`PrintSwitchBw()`）、`rdma-hw.cc`（`PrintHostBW()`）
+- 仓库：`SimAI`：`common.h`（`schedule_monitor()`、`get_pfc()`）
+
+### 3. 出错原因
+
+- 判断“有变化”用的是端口总量，一个队列加一个包、另一个减一个相同大小的包时，总量不变，这一刻不会记录。
+- 端口总量一变就写满 8 个队列，约 88% 的行是无变化的 0。
+- `port` 只是设备序号，文件中没有它对应哪条链路的信息。
+
+### 4. 出错后果
+
+- **实测**：16 GPU、单优先级时 8 行里只有 1 行有效。
+- **推导**：多优先级下存在漏记的可能（内容三会遇到）。
+- **实测**：不看拓扑文件的链路顺序就分不清端口是 NVLink、网卡还是交换机上联。
+
+### 5. 修改方案
+
+- `qlen`：每个队列只在**自身的值变化时**写一行（包括变成 0 的那一行）。一个队列在任意采样时刻的值 = 该时刻及之前的最后一行，没有行则为 0。
+- 统一为无空格 CSV，列名带单位；PFC 归入监控目录并加表头；新增 `ports.csv`（节点、端口、对端、对端端口、速率、时延、类型）。
+- 去掉逐行 `fflush`，改为每次采样后 `fflush` 一次，进程被杀时文件仍以完整的行结尾。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码
+if(port_len == last_port_qlen[i]){
+	continue;
+}
+for(uint32_t j=0; j < qCnt; ++j){
+	fprintf(qlen_output, "%lu, %u, %u, %u, %u, %lu\n", Simulator::Now().GetTimeStep(), m_id, i, j, m_mmu->egress_bytes[i][j], port_len);
+	fflush(qlen_output);
+}
+last_port_qlen[i] = port_len;
+```
+
+```cpp
+// 修复后
+for(uint32_t j=0; j < qCnt; ++j){
+	if(m_mmu->egress_bytes[i][j] == last_qlen[i][j]){
+		continue;
+	}
+	fprintf(qlen_output, "%lu,%u,%u,%u,%lu,%lu\n", Simulator::Now().GetTimeStep(), m_id, i, j, m_mmu->egress_bytes[i][j], port_len);
+	last_qlen[i][j] = m_mmu->egress_bytes[i][j];
+}
+```
+
+---
+
+## FIX-004 至 FIX-008 的验证
+
+**方法**：在独立的副本里增加测试埋点，让**同一次仿真**同时写出新格式文件和“真值”（每个采样时刻、每个端口、每个队列都不省略）。这样对比不受运行波动影响。埋点和测试开关没有进入项目代码。
+
+**场景（30 个全部通过）**：DCQCN、HPCC、TIMELY、DCTCP、HPCC-PINT；1/2/8 线程；触发 PFC；两个数据优先级（含叠加 PFC）；采样窗口；1/2/3/5/7/10/100 µs 间隔；工作负载卡住；NVLS、PXN；Spectrum-X、Rail-Optimized、DCN+、AlibabaHPN 和混合速率拓扑（最大 64 GPU）。
+
+| 检查项 | 结果 |
+| --- | --- |
+| 从 `qlen.csv` 还原的每个采样点 = 真值（每个场景最多 275 万点） | 全部一致 |
+| `port_bytes` = 同一时刻各队列之和 | 全部一致 |
+| `monitor.py` 算的峰值、均值、繁忙时长、排队次数、超阈值时长、P50、P99 = 真值暴力计算 | 全部一致 |
+| `bw.csv` 每个区间 = 真实字节增量；没有行的区间增量确实为 0 | 全部一致 |
+| `rate.csv` 还原的每个采样点 = 真值；速率不超过链路速率 | 全部一致 |
+| `cnp.csv` 每个 QP 严格为 1…N，且与结束时的计数一致 | 全部一致 |
+| `ports.csv` = 拓扑文件的每条链路（双向、速率、时延、互为对端） | 全部一致 |
+
+另外已确认：
+
+- **时间准确**：各 LP 的时间窗不越过下一个监控事件（`logical-process.cc` 中的 `grantedTime`），在时刻 T 读到的正好是 T 及之前所有事件处理后的状态。
+- **最终二进制**：项目编译的二进制（不含埋点）对同一 HPCC 配置写出的 `qlen.csv`、`bw.csv`、`ports.csv` 与验证版逐字节相同；不开监控时，确定性负载的 FCT 和端到端结果与修改前的旧版本哈希相同。
+- **规模**：128 GPU 跑完 206.9 秒，监控文件 18 MB。
+
+**队列峰值的采样误差**：新格式相对采样序列没有损失，但采样本身可能错过两次采样之间的峰值。队列最快按链路速率下降，所以误差不超过“链路速率 × 采样间隔 + 2 个包”（所有场景均满足）。400G、1 µs 时上界约 68 KB，实测最大约 2.2 万字节；100 µs 时实测差 74–90 万字节，所以研究队列峰值时要用 1 µs。
+
+### 监控对仿真轨迹的影响（必须知道）
+
+监控事件会改变 MTP 每一轮的长度，进而改变同一纳秒内事件的先后顺序（跨 LP 事件的 `m_uid` 在每轮结束时分配），所以**单次运行的结果和不开监控时不同**。实验结果：
+
+| 实验 | 结果 |
+| --- | --- |
+| 只调度空事件、什么都不读 | HPCC 结果与开监控完全相同（结束时间 2,430,680 ns），说明读取数据没有影响，影响来自定时事件 |
+| 开关监控配对 20 组（`AS_SEND_LAT` 取 3000–3019） | 结束时间差：DCQCN −0.39%（t=−0.50），HPCC −0.27%（t=−0.56）；P99 FCT 差：+0.54%（t=0.52），−0.94%（t=−1.13）。**没有检测到系统性偏差** |
+| 不开监控，`AS_SEND_LAT` 只改 1 ns | HPCC 结束时间在 2.32–2.45 ms 之间，变化幅度与开关监控相当 |
+
+由此得到三条实验规则：
+
+1. **一组对照实验的监控设置必须相同**，不要拿开监控的结果和不开监控的结果比。
+2. **不能用单次运行比较算法**，单次差异小于约 5% 时可能只是轨迹不同。要比较多次运行的分布。
+3. **简单重复不等于独立样本**：开监控后 HPCC 重复 10 次结果完全相同。真正的 `SEED` 实现前，得不到独立样本。
+
+---
+
 ## 待处理问题
 
 已发现、尚未修复的问题。修复时按模板转为正式的 `FIX-NNN` 条目。
 
 | 问题 | 位置 | 影响 | 计划 |
 | --- | --- | --- | --- |
-| 监控从未启动：`schedule_monitor()` 没有被调用 | `common.h` / `entry.h` `main1` | 队列长度、带宽、速率、CNP 监控文件不会生成，CC 研究缺少关键数据 | P0 修复 |
-| 监控文件命名错误：`get_output_file_name()` 用 `config_file.substr(idx+7)` 截取文件名 | `common.h` | 只有 conf 文件名形如 `SimAI.xxx` 时才正常，否则文件名错乱，甚至抛出越界异常 | 与上一项一起修复 |
-| 默认输出路径 `/etc/astra-sim/simulation/` 不存在 | `inputs/config/SimAI.conf` | 输出失败；`SimAI.log` 被禁用 | 实验运行器按每次运行生成 conf（不改上游 conf） |
-| 没有随机种子：ECMP 种子固定为交换机 ID，ns-3 RNG 未设种子 | `switch-node.cc`、`common.h` | 仿真完全确定，“多随机种子重复实验”无法进行 | P0 增加 `SEED` 配置 |
-| 每条流的 sport 递增（`portNumber[src][dst]++`） | `entry.h` `SendFlow` | 建模偏差（不算 bug）：与 NCCL 持久 QP 的行为不符，问题二（ECMP 冲突逐轮重复）无法如实复现 | P0 实现持久 QP / 固定 sport 基线 |
-| 数据流的 PG 写死为 3 | `entry.h` `SendFlow` | 无法区分优先级，研究内容三的前提缺失 | 随 FlowAttr 通道一起实现 |
-| `get_nic_rate()` 在没有主机节点时无返回值 | `common.h` | 未定义行为（编译警告 `-Wreturn-type`）；正常拓扑不会触发 | 低优先级 |
+| 仿真结果不确定，也没有 `SEED`：ECMP 种子固定为交换机 ID，ns-3 随机数未设种子 | `switch-node.cc`、`common.h` | 实测：同一命令多次运行，CC 生效时结果不同；开监控后 HPCC 又完全相同，都得不到可控的独立样本。线索（假设，待证实）：同时发起的流分配 sport 的顺序不固定，跨服务器时会改变 ECMP 路径 | 下一步处理：查清根因后增加 `SEED` |
+| 每条流的 sport 递增（`portNumber[src][dst]++`） | `entry.h` `SendFlow` | 建模偏差（不算 bug）：与 NCCL 持久 QP 的行为不符，问题二（ECMP 冲突逐轮重复）无法如实复现 | P0 实现“每连接固定 sport”模式 |
+| 数据流的 PG 写死为 3；交换机队列 1–7 只有轮询 | `entry.h` `SendFlow`、`broadcom-egress-queue.cc` | 内容三的网卡侧调度不受影响；“3 级队列”和“静态双优先级”基线做不了 | 随 FlowAttr 通道一起实现 |
+| `nic_rate` 取到第一条链路，通常是 NVLink；没有主机时无返回值 | `common.h` `get_nic_rate()` | 推导：只影响端口比网卡快时的 PFC 动态阈值，全 400G 拓扑无影响；NVSwitch 端口阈值也未按预期调整 | 随基线修复 |
+| NVLS 配跨服务器的 GPU 组时一条流都不发 | SimCCL / 前端 | 实测：`AS_NVLS_ENABLE=1`、16 GPU 组（2 台服务器）；现在返回 2 而不是假成功。8 GPU 组正常 | 用到时再查；实验不要这样配置 |
+| `SimAI.log` 写到 `/etc/astra-sim/`，目录不存在时日志被禁用 | `MockNcclLog.h` `LOG_PATH` | 只丢调试日志，不影响结果 | 需要调试日志时再改 |
 | 拓扑解析只认 A100/A800/H100/H800 | `common.h` `SetupNetwork` | 其他 GPU 型号（如 H20）被当作 NONE | 不处理：实验统一使用其中一种型号 |
