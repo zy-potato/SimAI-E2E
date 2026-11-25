@@ -1,0 +1,138 @@
+# 实验拓扑、场景与平台路线图
+
+> 用途：确定实验用什么拓扑、什么负载、复现哪个问题，以及把仿真平台修到能跑全部课题实验的路线。
+> 依据：真实 AI 集群的公开设计（第 2 节，均核对过一手资料）和课题三项研究内容（拥塞控制、多路径、多流调度）。开题报告的拓扑与负载设置只作参考，不作约束。
+> 配套文档：[research-plan.md](research-plan.md)（阶段计划）、[simai-fixes.md](simai-fixes.md)（平台修复与已知问题）。
+
+## 1. 原则
+
+1. **拓扑按真实集群的设计来，并写明对应的是哪一类真实网络。** 不追求“某个 GPU 数”，也不以“512 卡单 Ring”为目标（那只是平台压力测试）。
+2. **每个问题只在它真实会出现的拓扑和放置方式下研究，同时报告它不出现的情况**（适用边界本身是结论的一部分）。
+3. **先用简单流量把网络和基线验证清楚，再上真实负载。** 平台问题和负载问题分开排查。
+4. 同一组对照实验的拓扑、负载、监控设置、SEED 集合必须相同（运行器会检查）。
+
+## 2. 调研：真实集群里，128～512 GPU 的流量会不会遇到 ECMP
+
+结论：**取决于网络架构、作业放置和流量类型，不取决于 GPU 数本身。** 三类有代表性的真实架构：
+
+| 架构 | 代表 | 结构（一手资料） | 128～512 GPU 作业的 ECMP 情况 |
+| --- | --- | --- | --- |
+| **A. rail-optimized，64 口 400G 交换机** | NVIDIA DGX SuperPOD H100 参考架构 | 每个 SU 32 台服务器（256 GPU），8 台 leaf（每 rail 1 台），QM9700 64 口 NDR 400G；“同 SU 内同 rail 一跳可达”；“Traffic between nodes, or between rails, traverses the spine layer”；2 个 SU = 16 leaf + 8 spine | 256 GPU 以内、同 rail 的流量不经过 spine；**512 GPU = 2 个 SU**，跨 SU 和跨 rail 的流量经过 spine，存在多路径 |
+| **B. rail-optimized，51.2T 交换机** | 阿里 HPN（SIGCOMM'24）；Spectrum-X SN5600 | HPN：一个 segment 1024 个 GPU（另有 64 个备份），基于 51.2T 芯片；约 96.3% 的生产训练作业不到 1K GPU，“can be put in one segment, achieving the utmost network performance”；双 ToR，网卡两个端口分别接两台 ToR、同时工作（active-active，Linux bond 模式 4 做负载分担）；segment 之间、Pod 之间的多层哈希造成 hash polarization | 一个 segment 能放下整个作业，**同 rail 流量没有 ECMP**。剩下的路径选择：双 ToR 网卡端口的哈希（2 选 1）、跨 rail 流量、跨 segment 的作业 |
+| **C. 每个机架一台 ToR，非 rail-optimized** | Meta AI Zone（SIGCOMM'24） | 每台 RTSW 接一个机架的 2 台主机，RTSW→CTSW 两层 Clos；跨 AI Zone 经 ATSW，有超额订阅并用 ECMP | **任何跨机架流量都有 ECMP**。Meta 实测：128 GPU 生产作业流量熵低；16 条链路上 1,000 条流的 MMR 平均超过 1.2；路径固定（path pinning）在作业不完整占用机架时性能下降超过 30%；QP 扩展（每连接 16 个 QP）加增强 ECMP 使 AllReduce 最多提升 40%；最后把 RTSW 上行扩到 1:2 欠订阅才缓解 |
+
+补充两点：
+
+- **作业放置**：多作业集群里，作业经常不能占满连续的机架或 segment（Meta 的“fragmented job placement”），本来在 segment 内的流量会被迫经过上一层。
+- **交换机侧方案**：Spectrum-X 交换机做逐包喷洒（adaptive routing），由 BlueField-3 网卡在主机内存中恢复顺序；InfiniBand 也有自适应路由。普通 RoCE 交换机（Meta、阿里的部署）仍用 ECMP。
+
+**对课题的含义**：
+
+- 问题二（ECMP 冲突逐轮重复）**是真实问题，但只在 A（跨 SU）、C（跨机架）、B 的双 ToR 端口选择，以及不连续放置时出现**。在 B 的单 segment 中，同 rail 流量没有冲突，RC2 在那里没有收益，这一点要作为适用边界写进论文。
+- RC2 定位为“**不依赖交换机支持、发送端自己解决 ECMP 冲突**”的方案，主要对照普通 ECMP 和 QP 扩展（Meta 的做法）；交换机侧逐包喷洒作为参考上界（需要平台支持乱序接收，见 G10）。
+- RC1（同步 Incast）和 RC3（大小流冲突）发生在 ToR 出口和网卡上，在三类架构中都会出现，B 类拓扑是它们最干净的场景。
+- 这一节的定位需要和导师确认。
+
+## 3. 拓扑
+
+### 3.1 拓扑集合（参数都已用生成器生成并核对结构）
+
+| 编号 | 对应真实架构 | 512 GPU 的生成参数 | 512 GPU 时的结构 | 主要用途 |
+| --- | --- | --- | --- | --- |
+| **T-RO51** | B：Spectrum-X / HPN 式单 segment | `-topo Spectrum-X -g 512 -bw 400Gbps -gt H100` | 8 台 ASW（每 rail 1 台，下行 64、上行 64），64 台 PSW；同 rail 流量只过 1 台 ASW | RC1、RC3、推理、训推混合的主结果；RC2 的适用边界 |
+| **T-HPN** | B：HPN 双 ToR | `-topo AlibabaHPN -g 512 -gt H100` | 每张网卡 2×200G 接 2 台 ASW；16 台 ASW，120 台 PSW | RC2：网卡端口哈希；验证 RC1/RC3 不依赖单 ToR |
+| **T-RO25** | A：DGX SuperPOD 式 32 台服务器一个 SU | `-topo Spectrum-X -g 512 -bw 400Gbps -gt H100 -npa 32 -psn 32` | 2 个 SU，16 台 ASW（下行 32、上行 32，1:1），32 台 PSW；跨 SU 有 32 条等价路径 | RC2 主拓扑之一（512 GPU）；256 GPU 时只有 1 个 SU，需配合不连续放置 |
+| **T-ToR** | C：Meta 式每机架一台 ToR | `-topo DCN+ -g 512 -gt H100 -bw 400Gbps -npa 16 -psn 16 -app 32` | 32 台 ToR（每台 2 台服务器、16 张网卡，上行 16，1:1），16 台 spine；任何跨机架流量 16 路 ECMP | RC2 主拓扑（128～512 GPU 都有 ECMP）；RC1 的跨机架 Incast |
+| T-P0 | — | 现有 16 GPU、9 台交换机 | — | 冒烟与回归测试，不出论文结果 |
+
+- 128、256 GPU 版本按同样的“每台交换机的下行数”生成（T-RO25 保持 `-npa 32`，T-ToR 保持 `-npa 16`），等价路径数随规模变化，比较不同规模时要注明。
+- 默认上下行 1:1；超额订阅（如 Meta 跨 Zone、HPN 核心层 15:1）作为敏感性实验，用 `-psn`、`-apbw` 调整。
+- 拓扑文件放 `SimAI-exp/topo/`，旁边写生成命令，不手改。
+
+### 3.2 作业放置
+
+| 放置 | 含义 | 用途 |
+| --- | --- | --- |
+| 连续 | 作业的 rank 顺序占满服务器（当前 SimAI 的唯一方式：rank i 就是拓扑中的 GPU i） | 默认 |
+| 不连续 | 作业分散在多个机架、SU（模拟多作业集群的碎片化） | RC2 在 T-RO25、T-RO51 上出现跨层流量的现实来源；需要 G9 |
+
+## 4. 场景
+
+### 4.1 训练
+
+| 编号 | 场景 | 并行方式（512 GPU 示例） | 主要通信 | 验证的问题 |
+| --- | --- | --- | --- | --- |
+| **TR-D** | 稠密大模型（LLaMA-70B 类，Megatron） | TP=8（机内）、PP=4、DP=16 | TP AllReduce（NVLink）；DP ReduceScatter/AllGather（跨机，少量 MB 级大流，每轮五元组不变）；PP 收发 | 问题二（T-ToR、T-RO25）；同步启动（RC1） |
+| **TR-M** | MoE（Qwen3-MoE / DeepSeek 类） | EP 跨机（16～64）、TP=1～8、DP | EP All-to-All（多条中等流，跨 rail）；热点专家形成 Incast | 问题一（同步 Incast → PFC）；问题二（跨 rail 流量） |
+| TR-μ | 微基准 | — | N 打 1 Incast；置换流量（每台发给另一台）；k 条大流共享 m 条路径（balls-into-bins 对照）；Ring AllReduce | 平台与基线验证、机制分析、参数扫描 |
+
+负载来源：AICB 的 `SimAI_training_workload_generator`（Megatron、DeepSeek，MoE 用 `moe_enable` 和 EP 参数）。层数可以减少，每层的通信模式不变。
+
+### 4.2 推理（PD 分离）
+
+| 编号 | 部署（参照 DeepSeek-V3：Prefill 最小单元 4 节点 32 卡，Decode 40 节点 320 卡） | 流量 |
+| --- | --- | --- |
+| **IN-128** | 2 个 Prefill 实例 × 32 GPU + 1 个 Decode 实例 × 64 GPU | KV Cache：Prefill→Decode，每个请求一次，按请求到达（泊松）随机产生 |
+| **IN-512** | 6 个 Prefill 实例 × 32 GPU + 1 个 Decode 实例 × 320 GPU | Decode：每个解码步一次 EP All-to-All（dispatch + combine），KB 级小流，持续、时延敏感 |
+
+- KV Cache 大小（按公开模型配置估算，BF16）：DeepSeek-V3（MLA，61 层 × 576 维）约 69 KB/token，4K token 的请求约 280 MB；Qwen3-235B-A22B（94 层、4 个 KV 头、头维 128）约 188 KB/token。
+- Decode 小流：DeepSeek-V3 隐藏维 7168，top-8 专家，FP8 dispatch 每个 token 每个专家约 7 KB；每步每个 GPU 发往每个对端为 KB～数十 KB。
+- 问题三的触发条件：KV Cache 大流与 Decode 小流共用网卡或交换机出口队列。PD 分离时它们在 Decode 节点的接收侧 ToR 出口和网卡上相遇；发送侧网卡共用需要训推混合共用网卡的场景。
+- 指标：TTFT（含 KV 传输）、TPOT（每步通信时间）及 P99。
+- AICB 的推理负载只能给 SimAI-Analytical 用（AICB README 明确说明），ns-3 包级仿真必须用 G1 的流级驱动。
+
+### 4.3 训推混合
+
+| 编号 | 配置 | 干扰位置 |
+| --- | --- | --- |
+| **MX-sep** | 训练 : 推理 = 70:30、50:50，分用网卡（不同服务器，共用交换机） | 交换机：推理流量与训练大流哈希到同一路径、共用出口队列 |
+| **MX-shared** | 同样配比，共用网卡（推理流量从训练服务器的网卡发出，如强化学习后训练中训练与 rollout 同机） | 网卡：QP 轮转，推理小流排在训练大流之后 |
+
+### 4.4 研究内容与场景对照
+
+| 研究内容 | 主要场景 | 拓扑 | 主要指标 |
+| --- | --- | --- | --- |
+| RC1 自适应 CC | TR-M（Incast）、TR-μ（N 打 1）、IN（多个 Prefill 打一个 Decode） | T-RO51、T-ToR | CCT、队列峰值、PFC 暂停帧数、TTFT |
+| RC2 多路径 | TR-D、TR-M、MX-sep | T-ToR、T-RO25、T-HPN；T-RO51 作适用边界 | 链路负载不均衡度、CCT、重传字节数 |
+| RC3 多流调度 | IN、MX-shared、MX-sep | T-RO51 | TTFT、TPOT 及 P99、CCT |
+| 联合评估 | MX-sep、MX-shared | T-RO51、T-ToR | 以上全部 |
+
+## 5. 平台路线图：把仿真平台修到能跑全部课题实验
+
+顺序：**拓扑定型 → 网络与拥塞控制基线验证 → 负载 → 其余全部基线 → 问题复现**。每个阶段有验收标准，通过后才进入下一阶段。
+
+| 阶段 | 内容 | 验收标准 |
+| --- | --- | --- |
+| **S1 拓扑定型**（已完成，2026-11-25） | 生成 3.1 节四类拓扑的 128/256/512 版本，放入 `SimAI-exp/topo/` | 结构核对（链路数、带宽、上下行比）；路由核对（任意两 GPU 可达，各层 ECMP 扇出等于设计值）；单流跑满线速，基础 RTT 与计算值一致 |
+| **S2 网络与 CC 基线** | 在 TR-μ 微基准上跑通 DCQCN、DCTCP、TIMELY、HPCC、HPCC-PINT；参数取各自论文或厂商推荐值并记录 | 单流线速；两流公平收敛；N 打 1 Incast 的队列增长与 PFC 触发与理论计算一致；置换流量下 ECMP 冲突与 balls-into-bins 模型一致；各 CC 的典型行为成立（如 HPCC 队列接近零、DCQCN 收敛）；无卡死；多 SEED 可复现 |
+| **S3 负载** | 训练：AICB 环境，生成 TR-D、TR-M；推理：流级驱动（G1）生成 IN；训推混合：两个作业同时运行（G3） | 每种负载的流数、字节数与理论值一致；训练迭代时间与分析值同量级；All-to-All、PP 在 ns-3 上跑通；资源估算与实测一致 |
+| **S4 其余基线** | RC2：ECMP、静态多 QP（QP 扩展）、持久 QP/固定 sport（G4），交换机逐包喷洒作参考（G10）；RC3：网卡默认轮转、静态双优先级（G5）、框架层调度（ByteScheduler 式）、coflow 排序（Sincronia 式） | 每个基线有独立的功能测试，在 TR-μ 上行为符合其设计 |
+| **S5 问题复现** | 在第 4 节的场景上用基线复现问题一、二、三 | 三个问题的图可以一键复现，进入 RC1 |
+
+### 5.1 平台缺口
+
+| 编号 | 缺口 | 阶段 | 现状 |
+| --- | --- | --- | --- |
+| G1 | 流级负载驱动：按请求轨迹生成 KV Cache、Decode All-to-All、Incast 流，并能与训练负载同时运行 | S3 | 底层已完成：FIX-014 可按 `FLOW_FILE` 在指定时刻注入点对点流，并与集合通信负载同时运行。未做：按请求轨迹生成流文件的脚本；流的类别、优先级字段（与 G5 一起）；按类别统计 TTFT/TPOT |
+| G2 | AICB 训练负载：本机缺 `torch`；DeepSeek/Qwen3-MoE 负载与 All-to-All 在 ns-3 后端未验证（SimCCL v2.30 有 All-to-All 流模型） | S3 | 未验证 |
+| G3 | 只在部分 GPU 上跑一个作业（混合配比）：`all_gpus` 小于拓扑 GPU 数时是否支持 | S3 | 未验证 |
+| G4 | 持久 QP / 每连接固定 sport（现在每条流 sport 递增，“冲突逐轮重复”无法如实复现） | S4 | 未开始 |
+| G5 | FlowAttr 通道；多优先级（pg 来自流属性，网卡按优先级调度） | S4 | 未开始 |
+| G6 | 拓扑参数集固化 | S1 | 已完成：`SimAI-exp/topo/s1/`，验证结果见 [s1-topology.md](s1-topology.md) 第 6 节 |
+| G7 | 仿真时长与速度：包级仿真每次只覆盖几毫秒（16 GPU 约 2–7 ms 仿真时间耗时 15 s），推理一个解码步本身几十毫秒；需要只仿真通信窗口、缩短预置计算时间或取稳态窗口；release 编译 | S2–S3 | 未开始 |
+| G8 | 丢包后的超时重传 | — | 不做：无损 RoCE（PFC）下实验，误码率一律为 0 |
+| G9 | rank 到 GPU 的放置映射（不连续放置） | S3 | 未开始 |
+| G10 | 交换机逐包喷洒 + 网卡乱序接收（RC2 的参考上界） | S4 | 未开始；是否需要待定 |
+
+### 5.2 资源估算（本机 15 GB，必须加内存硬上限并禁用交换）
+
+- 内存约为 0.2 GB + 每条流 2.4 KB（FIX-012 之后实测，峰值随整个仿真发出的流总数线性增长）。
+- 已实测：TP8+DP 2 层，512 GPU 24 万条流，1.0 GB，257 s。
+- 一次 EP All-to-All 约 EP² 条流（EP=64 约 4 千条）；推理负载的流数由请求数和解码步数决定，跑之前先估算。
+
+## 6. 参考资料
+
+- NVIDIA DGX SuperPOD H100 参考架构：[架构与规模表](https://docs.nvidia.com/dgx-superpod/reference-architecture-scalable-infrastructure-h100/latest/dgx-superpod-architecture.html)、[计算网络](https://docs.nvidia.com/dgx-superpod/reference-architecture-scalable-infrastructure-h100/latest/network-fabrics.html)
+- Gangidi et al., *RDMA over Ethernet for Distributed AI Training at Meta Scale*, SIGCOMM 2024：[论文](https://engineering.fb.com/wp-content/uploads/2024/08/sigcomm24-final246.pdf)、[博客](https://engineering.fb.com/2024/08/05/data-center-engineering/roce-network-distributed-ai-training-at-scale/)
+- Qian et al., *Alibaba HPN: A Data Center Network for Large Language Model Training*, SIGCOMM 2024：[论文](https://ennanzhai.github.io/pub/sigcomm24-hpn.pdf)
+- NVIDIA，[Spectrum-X 与 SuperNIC（逐包喷洒与乱序恢复）](https://developer.nvidia.com/blog/powering-next-generation-ai-networking-with-nvidia-supernics/)
