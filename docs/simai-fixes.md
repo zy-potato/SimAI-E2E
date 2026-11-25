@@ -25,6 +25,12 @@
 | FIX-006 | 监控数值错误（速率截断、计数器未初始化） | 网络层 | ns-3 / `rdma-hw.cc`、`switch-node.cc` | 已修复 | ns-3 `c05e7b1` | 2026-10-30 |
 | FIX-007 | CNP 计数不准确 | 网络层 | ns-3 / `rdma-hw.cc` | 已修复 | ns-3 `c05e7b1` | 2026-10-30 |
 | FIX-008 | 监控文件格式不统一，队列文件冗余且多优先级下会漏记 | 两层 | ns-3、SimAI | 已修复 | ns-3 `c05e7b1`、SimAI `5b269de` | 2026-10-30 |
+| FIX-009 | 接收端的处理在发送端的 LP 上执行，结果取决于 LP 的处理顺序 | 前端 | SimAI / `entry.h` | 已修复 | 待提交 | 2026-11-02 |
+| FIX-010 | ECN 标记和 PINT 的随机数取决于线程执行顺序 | 两层 | ns-3 / `switch-mmu`、`switch-node`、`rdma-hw`、`pint`；SimAI / `common.h` | 已修复 | 待提交 | 2026-11-02 |
+| FIX-011 | 增加 `SEED` 配置 | 前端 | SimAI / `common.h`；运行器 | 已修复 | 待提交 | 2026-11-02 |
+| FIX-012 | 交换机里只写不读的数组占用大量内存 | 网络层 | ns-3 / `switch-node`、`nvswitch-node` | 已修复 | 待提交 | 2026-11-02 |
+| FIX-013 | 链路误码模型共用随机序列 | 前端 | SimAI / `common.h` | 已修复 | 待提交 | 2026-11-03 |
+| FIX-014 | 新增：按 `FLOW_FILE` 注入点对点流 | 前端 | SimAI / `common.h`、`entry.h`、`AstraSimNetwork.cc` | 已完成 | 待提交 | 2026-11-03 |
 
 ## 条目模板
 
@@ -624,8 +630,495 @@ for(uint32_t j=0; j < qCnt; ++j){
 由此得到三条实验规则：
 
 1. **一组对照实验的监控设置必须相同**，不要拿开监控的结果和不开监控的结果比。
-2. **不能用单次运行比较算法**，单次差异小于约 5% 时可能只是轨迹不同。要比较多次运行的分布。
-3. **简单重复不等于独立样本**：开监控后 HPCC 重复 10 次结果完全相同。真正的 `SEED` 实现前，得不到独立样本。
+2. **不能用单次运行比较算法**。同一配置单次结果的波动可能很大（DCQCN 72 次：结束时间 2.12–2.68 ms，极差约 26%；变慢主要来自个别流）。要比较多次运行的分布。
+3. **简单重复不等于独立样本**：开监控后 HPCC 重复 10 次结果完全相同。真正的 `SEED` 实现前，得不到独立样本。（2026-11-02 更新：FIX-009 至 FIX-011 之后，同一配置、同一 SEED 结果完全确定；不同 SEED 才是不同样本。规则 1 仍然成立：监控事件改变每轮的长度，开关监控得到的是不同的轨迹。）
+
+### 实验目录规则变更（不是 SimAI 修改，没有 FIX 编号）
+
+只改了运行器 `SimAI-exp/tools/run_experiment.py`、读取工具 `monitor.py` 的报错和文档；SimAI 和 ns-3 没有改动，不需要重新编译。规则见 `SimAI-runs/README.md`。
+
+- **目录**：`<exp-id>/<case>_s<seed>[_<tag>]` 改为 `<YYYYMM>/<MMDD>-<exp-id>[-<tag>]/<case>/s<N>`；实验 `P0-00-monitor-check` 改名为 `p0-monitor-check`。
+- **重复次数**：`seeds` 改为 `repeats`。旧写法 `seeds: 5` 和 `--seeds 5` 只跑 1 次并命名为 `s5`，与字面意思不符；现在 `repeats: 5` 跑 5 次，spec 里写旧键名会报错。
+- **新增检查**：往已有日期目录写入时，必须与已有运行可比；实验 id、case 名和 tag 的格式也会检查（防止 `../` 写到目录外）。
+
+**验证**：
+
+| 项目 | 方法 | 结果 |
+| --- | --- | --- |
+| 目录逻辑 | 假仿真器加可控时钟，119 项：拒绝覆盖、补跑、`--date`（跨月、跨年、非法日期）、跨午夜、`--tag`、`--force`、可比性检查、非法名字、超时、崩溃、Ctrl-C、并发 | 全部通过；凡是拒绝的情况，目录树哈希都不变 |
+| 真实流程 | 真实仿真器走一遍首次运行、拒绝、补跑、增加重复、`--date`、`--tag`、`--force` | 符合预期；`--force` 后旧数据哈希不变 |
+| 路径不影响结果 | 同一二进制，旧运行器和旧路径 vs 新运行器和新路径，5 种 CC 各 6 次，DCQCN 再各 30 次 | HPCC 两边完全相同；其余均值差不超过 ±1.1%（\|t\|≤1.06），无差异 |
+
+---
+
+## FIX-009 接收端的处理在发送端的 LP 上执行，结果取决于 LP 的处理顺序
+
+> 状态：已修复 ｜ 仓库与提交：SimAI（待提交） ｜ 日期：2026-11-02 ｜ 验证：见“FIX-009 至 FIX-012 的验证”
+
+### 1. 标题
+
+QP 完成回调在**发送端**的逻辑进程（LP）上执行，却直接修改**接收端**的网卡状态并驱动接收端的 astra-sim。同一轮里几个 LP 碰到同一个接收端时，结果取决于 LP 的处理顺序，而这个顺序由墙钟耗时决定，所以同一命令每次运行结果都可能不同，单线程也一样。
+
+### 2. 出错位置
+
+- 仓库：`SimAI`
+- 文件：`astra-sim-alibabacloud/astra-sim/network_frontend/ns3/entry.h`
+- 函数：`qp_finish()`（修复前第 353–399 行），其中第 375 行 `DeleteRxQp`、第 398 行 `notify_receiver_receive_data`
+- 触发方：`ns-3-alibabacloud/.../rdma-hw.cc` 的 `RdmaHw::QpComplete()`，在发送端收到最后一个 ACK 时调用
+- 放大因素：`ns-3-alibabacloud/simulation/src/mtp/model/mtp-interface.cc` 默认 `PartitionSchedulingMethod = ByExecutionTime`（第 66、330 行），每隔几轮按上一轮的实测耗时给 LP 排序
+
+### 3. 出错原因
+
+MTP 把节点分到多个 LP，每轮先让各 LP 处理时间窗内的事件（多线程时并行），再在轮末统一投递跨 LP 的消息。投递前按（发送时刻、来源 LP、编号）排序，所以**只要每个事件只改自己 LP 的状态、跨 LP 的影响都走 `ScheduleWithContext`**，结果就与 LP 的处理顺序和线程数无关。
+
+`qp_finish` 违反了这一点。它在发送端的 LP 上执行，却做了两件属于接收端的事：
+
+1. 删除接收端网卡的 RxQp（`DeleteRxQp`）；
+2. 调用 `notify_receiver_receive_data`，进入接收端 astra-sim 的回调。接收端随后的 `sim_send`/`SendFlow`、`sim_schedule` 都落在发送端的 LP 上，用的是发送端 LP 的当前时刻；与接收端 `sim_recv` 登记的 `expeRecvHash`/`recvHash` 的匹配先后，也取决于两个 LP 谁先被处理。
+
+同一轮里多个发送端 LP 先后碰到同一个接收端时，谁先谁后由 LP 的处理顺序决定。默认排序方式按墙钟耗时排序，所以**单线程下结果也不确定**；多线程下还会形成数据竞争，接收端自己的 LP 可能正在读写同一个 RxQp 表。
+
+### 4. 出错后果
+
+- **实测**：生成器拓扑（16 GPU，72 台交换机，没有任何 ECN 标记），单线程 DCQCN 重复 4 次得到 3 种结果（结束时间 1,650,393–1,687,782 ns）；只把 LP 顺序固定（`NS_GLOBAL_VALUE=PartitionSchedulingMethod=None`），8 次运行的 `fct.txt` 和 `qlen.csv` 逐字节相同。8 线程时结束时间相同，但同一对节点之间同时开始的两条流 sport 互换。
+- **推导**：此前记录的单次波动（DCQCN 72 次 2.12–2.68 ms）有一部分来自这里。这些旧结果是“某一种 LP 顺序下”的合法仿真，不是错误数值，修复后各 CC 的结果都落在旧的波动范围内，没有发现系统性偏差；但旧结果无法复现，不能与新结果混在一组里比较。
+
+### 5. 修改方案
+
+- 拆成两部分：发送端的记账（写 FCT、`sender_src_port_map`、`received_chunksize`、`is_receive_finished` 计数）仍在发送端的 LP 上做；接收端的部分（删除 RxQp、通知接收端 astra-sim）放进新函数 `receiver_qp_finish`，用 `Simulator::ScheduleWithContext(did, 0, ...)` 交给接收端自己的 LP，在**同一仿真时刻**执行。
+- 跨 LP 的消息在轮末按确定的顺序投递，所以结果与 LP 顺序、线程数无关。
+- 语义不变：通知时刻仍是发送端收到最后一个 ACK 的时刻，只是与同一纳秒内其他事件的先后可能改变。
+- 对已有结果的影响：单次运行的轨迹会变；发送的流完全相同（见验证）。修复前后的结果不要放在同一批次里比较（运行器会因为模拟器指纹不同而拒绝）。
+- 遗留说明：`fct.txt`、`cnp.csv`、`pfc.csv` 是各 LP 在事件发生时直接写的，**行的先后**仍随 LP 顺序变化，内容相同。比较时先排序；`monitor.py` 读 `cnp.csv` 时本来就会排序。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码（entry.h, qp_finish，节选）
+Ptr<Node> dstNode = n.Get(did);
+Ptr<RdmaDriver> rdma = dstNode->GetObject<RdmaDriver>();
+rdma->m_rdma->DeleteRxQp(q->sip.Get(), q->m_pg, q->sport);   // 发送端 LP 改接收端网卡
+...
+if(!is_receive_finished(sid,did,flowTag)) {
+  cs.ExitSection();
+  return;
+}
+notify_size = received_chunksize[...];
+received_chunksize.erase(...);
+cs.ExitSection();
+}
+notify_receiver_receive_data(sid, did, notify_size, flowTag); // 发送端 LP 驱动接收端 astra-sim
+```
+
+```cpp
+// 修复后
+void receiver_qp_finish(uint32_t sid, uint32_t did, uint16_t pg, uint16_t sport,
+                        uint64_t notify_size, AstraSim::ncclFlowTag flowTag) {
+  Ptr<RdmaDriver> rdma = n.Get(did)->GetObject<RdmaDriver>();
+  rdma->m_rdma->DeleteRxQp(serverAddress[sid].Get(), pg, sport);
+  if (notify_size > 0) {
+    notify_receiver_receive_data(sid, did, notify_size, flowTag);
+  }
+}
+// qp_finish 中：
+if(is_receive_finished(sid,did,flowTag)) {
+  notify_size = received_chunksize[...];
+  received_chunksize.erase(...);
+}
+cs.ExitSection();
+}
+Simulator::ScheduleWithContext(did, Time(0), &receiver_qp_finish, sid, did, q->m_pg, q->sport,
+                               notify_size, flowTag);
+```
+
+---
+
+## FIX-010 ECN 标记和 PINT 的随机数取决于线程执行顺序
+
+> 状态：已修复 ｜ 仓库与提交：ns-3-alibabacloud-e2e、SimAI（待提交） ｜ 日期：2026-11-02 ｜ 验证：见“FIX-009 至 FIX-012 的验证”
+
+### 1. 标题
+
+ECN 标记每次判断都新建一个随机数对象，PINT 用全局 `rand()`。两者的取值都依赖全进程共享的状态，所以随线程和 LP 的执行顺序变化，也无法用种子控制。
+
+### 2. 出错位置
+
+- 仓库：`SimAI/ns-3-alibabacloud`，目录 `simulation/src/point-to-point/model/`
+- `switch-mmu.cc` `SwitchMmu::ShouldSendCN()` 第 106 行：`UniformVariable(0, 1).GetValue()`
+- `pint.cc` `Pint::encode_u()` 第 36 行、`switch-node.cc` `SwitchNode::log2apprx()` 第 338 行、`rdma-hw.cc` `RdmaHw::HandleAckHpPint()` 第 1243 行：`rand()`
+
+### 3. 出错原因
+
+- 旧接口 `UniformVariable` 每次构造都通过 `RngSeedManager::GetNextStreamIndex()` 领取一个新的流编号，即 `g_nextStreamIndex++`：全进程一个计数器、不是原子操作、所有线程共用（PFC 帧填 IP 标识时也在消耗它）。一次标记判断拿到哪个流，取决于在它之前全进程一共创建过多少个随机数对象。
+- `rand()` 是 glibc 的全局状态，所有交换机、网卡、线程共用一个序列。
+- 两者都没有可设置的种子入口。
+
+### 4. 出错后果
+
+- **推导**：多线程时 ECN 标记（DCQCN、DCTCP）和 PINT 采样的结果随线程执行顺序变化；即使修了 FIX-009，这一项不修，多线程结果也仍然不确定。
+- 标记概率本身没有偏差（每次都是 \[0,1) 均匀分布），影响的是**可复现性**和**可控性**。
+
+### 5. 修改方案
+
+- 每台交换机一个 ECN 随机流（`SwitchMmu::m_ecnRng`），每台交换机、每块网卡各一个 PINT 随机流（`SwitchNode::m_pintRng`、`RdmaHw::m_pintRng`）。流编号在 `common.h` 中统一分配：ECN = 2²⁰ + 节点号，交换机 PINT = 2·2²⁰ + 节点号，网卡 PINT = 3·2²⁰ + 节点号；避开链路误码模型已用的 50 号流；节点数达到 2²⁰ 时报错退出。
+- 分布不变：`GetValue(0, 1)` 与原来的 `UniformVariable(0, 1)` 同为 \[0,1) 均匀；`GetInteger(0, 65535)` 与 `rand() % 65536` 同为 0–65535 均匀；`GetInteger(0, mask)` 与 `rand() & mask` 同为 0–mask 均匀（mask = 2ᵏ−1）。`Pint::encode_u` 改为由调用方传入随机数。
+- 每个随机流只被所属节点的 LP 使用，所以取值序列只由该节点自己的事件顺序决定。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码
+if (UniformVariable(0, 1).GetValue() < p)                                   // switch-mmu.cc
+uint16_t p = (rand() % 65536 < (u_toInt - lower) / (upper - lower) * 65536) ? p_upper : p_lower;  // pint.cc
+if ((x0 & mask) > (rand() & mask))                                          // switch-node.cc
+if (rand() % 65536 >= pint_smpl_thresh)                                     // rdma-hw.cc
+```
+
+```cpp
+// 修复后
+if (m_ecnRng->GetValue(0, 1) < p)
+uint16_t p = (rnd < (u_toInt - lower) / (upper - lower) * 65536) ? p_upper : p_lower;  // rnd 由调用方传入
+uint16_t power = Pint::encode_u(newU, m_pintRng->GetInteger(0, 65535));
+if ((x0 & mask) > (int)m_pintRng->GetInteger(0, mask))
+if (m_pintRng->GetInteger(0, 65535) >= pint_smpl_thresh)
+// common.h：建网时分配流编号
+sw->m_mmu->SetEcnStream(ECN_STREAM_BASE + sw->GetId());
+sw->SetPintStream(PINT_SWITCH_STREAM_BASE + sw->GetId());
+rdmaHw->SetPintStream(PINT_NIC_STREAM_BASE + i);
+```
+
+---
+
+## FIX-011 增加 `SEED` 配置
+
+> 状态：已修复 ｜ 仓库与提交：SimAI（待提交）；运行器在根仓库 ｜ 日期：2026-11-02 ｜ 验证：见“FIX-009 至 FIX-012 的验证”
+
+### 1. 标题
+
+没有随机种子参数，无法做研究计划要求的“多种子重复实验”（扰动 ECMP 种子与 ns-3 随机数，见 research-plan §1.3）。
+
+### 2. 出错位置
+
+- 仓库：`SimAI`，文件 `astra-sim-alibabacloud/astra-sim/network_frontend/ns3/common.h`：`ReadConf()`（修复前第 726 行附近）、`SetConfig()`（第 735 行）
+- ECMP 种子：`ns-3-alibabacloud/.../switch-node.cc` 构造函数中 `m_ecmpSeed = m_id`，`SetEcmpSeed` 存在但从未被调用
+
+### 3. 出错原因
+
+上游没有提供种子入口：ns-3 的 run 编号固定为 1，ECMP 哈希种子固定为交换机编号。修完 FIX-009、FIX-010 之后结果完全确定，同一配置重复运行只会得到同一个结果。
+
+### 4. 出错后果
+
+- 修复前：重复运行之间的差异来自 FIX-009/FIX-010 的不确定性，不是受控的随机性，既不能复现，也不能当作独立样本。
+- 修复 FIX-009/FIX-010 而不加 SEED：重复运行完全相同，统计口径（≥5 个种子取均值和置信区间）无法执行。
+
+### 5. 修改方案
+
+- 新配置项 `SEED`（正整数，默认 1）：
+  - `RngSeedManager::SetRun(SEED)`：ns-3 标准做法，用 run 编号产生相互独立的随机流，影响 ECN 标记、PINT 采样以及其他使用 ns-3 随机数的地方；
+  - ECMP 种子 = 交换机编号 XOR ((SEED−1) × 0x9E3779B9)。**SEED = 1 时与修复前完全相同**；同一 SEED 下各交换机的种子仍两两不同（异或同一个常数是一一映射）。
+  - `SEED` 小于 1 时报错退出。
+- 运行器：`sN` 自动写入 `SEED N`，manifest 记录 `"seed": N`；spec 里写 `SEED` 会被拒绝，以免各次重复用同一个种子。
+- **SEED 改变什么**：ECN 标记（DCQCN、DCTCP）、PINT 采样和 ECMP 路径。HPCC、TIMELY 自身没有随机性，只有 ECMP 能让它们的结果随 SEED 变化；在没有 ECMP 选择的拓扑上（例如 P0 的 9 交换机拓扑），HPCC 各个 SEED 的结果相同，这是正确行为。
+- 一组对照实验中，各 CC 用同一组 SEED，即成对比较（同一 SEED 下 ECMP 路径相同）。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码：没有 SEED；ECMP 种子在 SwitchNode 构造函数中固定为 m_id
+m_ecmpSeed = m_id;
+```
+
+```cpp
+// 修复后（common.h）
+int64_t seed = 1;
+uint32_t ecmp_seed(uint32_t id) {
+  return id ^ (uint32_t)((seed - 1) * 0x9E3779B9u);
+}
+// ReadConf
+} else if (key.compare("SEED") == 0) {
+  conf >> seed;
+}
+// SetConfig
+if (seed < 1) {
+  std::cerr << "SEED must be a positive integer, got: " << seed << std::endl;
+  exit(-1);
+}
+RngSeedManager::SetRun(seed);
+// 建网时（普通交换机和 NVSwitch）
+sw->SetEcmpSeed(ecmp_seed(sw->GetId()));
+```
+
+---
+
+## FIX-012 交换机里只写不读的数组占用大量内存
+
+> 状态：已修复 ｜ 仓库与提交：ns-3-alibabacloud-e2e（待提交） ｜ 日期：2026-11-02 ｜ 验证：见“FIX-009 至 FIX-012 的验证”
+
+### 1. 标题
+
+每台交换机和 NVSwitch 都有一个按 1025 个端口预分配的 `m_bytes[1025][1025][8]`（uint32，33.6 MB），构造时全部清零，但整个项目没有任何地方读它。
+
+### 2. 出错位置
+
+- 仓库：`SimAI/ns-3-alibabacloud`，目录 `simulation/src/point-to-point/model/`
+- `switch-node.h` 第 22 行、`nvswitch-node.h` 第 20 行：声明
+- `switch-node.cc` 第 55 行（构造函数清零）、第 139 行（`+=`）、第 211 行（`-=`）
+- `nvswitch-node.cc` 第 39、107、179 行：同上
+
+### 3. 出错原因
+
+这是 HPCC 原始代码留下的按（入端口，出端口，队列）统计的字节计数，只有加减，没有读取（`grep m_bytes` 全项目只有上述写入）。数组按端口上限 `pCnt = 1025` 静态分配，与实际端口数无关；构造函数逐元素清零，33.6 MB 全部成为常驻内存。
+
+### 4. 出错后果
+
+- **实测**：16 GPU 生成器拓扑有 72 台交换机和 2 台 NVSwitch，74 × 33.6 MB ≈ 2.5 GB，正是此前“16 GPU 基础占用 2.6 GB”的来源；P0 的 9 交换机拓扑也有 11 × 33.6 MB = 370 MB（实测峰值 418 MB）。
+- 512 GPU 的生成器拓扑有 72 台交换机和 64 台 NVSwitch，仅这一项就要 4.6 GB。
+- 对仿真结果没有影响（没有读取）。
+
+### 5. 修改方案
+
+- 删除声明、构造函数中的清零和两处加减。不读取的计数器删除后行为不变。
+- 验证：修复后与修复前（FIX-009 至 FIX-011 已生效的二进制）5 种 CC 的全部输出相同；内存见验证表。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码（switch-node.h；nvswitch-node.h 相同）
+uint32_t m_bytes[pCnt][pCnt][qCnt]; // m_bytes[inDev][outDev][qidx] is the bytes from inDev enqueued for outDev at qidx
+// switch-node.cc / nvswitch-node.cc
+for (uint32_t i = 0; i < pCnt; i++)
+	for (uint32_t j = 0; j < pCnt; j++)
+		for (uint32_t k = 0; k < qCnt; k++)
+			m_bytes[i][j][k] = 0;
+m_bytes[inDev][idx][qIndex] += p->GetSize();
+m_bytes[inDev][ifIndex][qIndex] -= p->GetSize();
+```
+
+```cpp
+// 修复后：以上全部删除，其余代码不变
+```
+
+---
+
+## FIX-009 至 FIX-012 的验证
+
+**方法**：分两次编译，便于归因。二进制 A 只含 FIX-009、FIX-010 和 `SEED` 的 run 编号部分；二进制 B 在 A 上加 FIX-012 和 ECMP 种子。所有仿真都加内存硬上限并禁用交换。场景默认是 P0 拓扑（16 GPU，9 台交换机，有拥塞和 ECN 标记）加 P0 负载，打开监控（与 `p0-monitor-check` 相同）。
+
+**比较口径**：`qlen.csv`、`bw.csv`、`rate.csv` 由公共 LP 写入，要求逐字节相同；`fct.txt`、`cnp.csv`、`pfc.csv` 的行序随 LP 顺序变化（见 FIX-009 第 5 节），排序后要求相同。
+
+| 项目 | 方法 | 结果 |
+| --- | --- | --- |
+| 修复前确认根因 | 旧二进制，生成器拓扑（无 ECN 标记），单线程 | 默认 LP 排序：4 次 3 种结果；固定 LP 顺序：8 次逐字节相同 |
+| 确定性（A） | 5 种 CC × 7 次：单线程按耗时排序 2 次、固定顺序 1 次、4 线程 2 次、8 线程 2 次 | 每种 CC 的 7 次**只有一种结果** |
+| 确定性（分层负载） | TP8+DP，64 GPU，1/4/8 线程 | 完全相同 |
+| 发送的流不变 | 修复前（`P0-00-monitor-check`）与修复后，比较 (源, 目的, 大小) 多重集合 | 5 种 CC 全部相同：7,680 条流，2.52 GB |
+| 结果没有系统偏移 | 修复后 vs 修复前单次结果 | DCQCN 2.171 vs 2.244 ms（修复前 72 次波动 2.12–2.68），HPCC 2.358 vs 2.431，DCTCP 2.096 vs 2.139，PINT 2.448 vs 2.468，TIMELY 7.284 vs 7.161 ms |
+| FIX-012 与 ECMP 代码不改变结果 | B 与 A 比较：5 种 CC，不写 SEED（8 线程）和 `SEED 1`（单线程） | 10 组全部与 A 相同 |
+| SEED 产生不同样本 | B，P0 拓扑，8 线程 | DCQCN SEED 1–20 得到 20 种结果（结束时间 2.166–2.459 ms）；DCTCP SEED 1–10 得到 10 种（2.062–2.150 ms）；PINT 3 种；HPCC 3 个 SEED 相同（该拓扑没有 ECMP 选择，HPCC 不用 CNP；只有 CNP 计数不同） |
+| SEED 可复现 | 同一 SEED 换线程数、分两批运行 | DCQCN SEED 7 单线程 = 8 线程；SEED 2、6 两批完全相同 |
+| ECMP 扰动生效 | B，生成器拓扑（72 台交换机，有多路径），HPCC，SEED 1/2/3 | 3 种结果（0 个 CNP，差异只能来自路径）；SEED 2 单线程 = 8 线程 |
+| 非法 SEED | `SEED 0` | 报错退出（退出码 255） |
+| 运行器 | 原 119 项回归 + 7 项新增：`sN` 写入 `SEED N`、manifest 记录 seed、spec 写 SEED 被拒且不留目录、只改 ns-3 动态库时指纹改变 | 126/126 通过 |
+
+**内存与规模**（B，生成器 Spectrum-X 拓扑 `-g N -bw 400Gbps -gt H100`，DCQCN，8 线程，硬上限 4–6 GB）：
+
+| 负载 | GPU | 流数 | 峰值内存（修复前） | 峰值内存（修复后） | 耗时 |
+| --- | --- | --- | --- | --- | --- |
+| 单 Ring 组 | 16 | 7,680 | 2.6 GB | 0.20 GB | 14 s |
+| 单 Ring 组 | 32 | 31,744 | 2.8 GB | 0.26 GB | 25 s |
+| 单 Ring 组 | 64 | 129,024 | 3.1 GB | 0.51 GB | 51 s |
+| 单 Ring 组 | 128 | 520,192 | 4.3 GB | 1.46 GB | 191 s |
+| TP8 + DP | 64 | 16,128 | — | 0.24 GB | 28 s |
+| TP8 + DP | 128 | 36,352 | — | 0.32 GB | 57 s |
+| TP8 + DP | 256 | 89,088 | — | 0.51 GB | 117 s |
+| TP8 + DP | **512** | 243,712 | — | **1.02 GB** | 257 s |
+
+- 每条流约 2.4 KB。单 Ring 组 512 GPU 约 840 万条流，仍需约 20 GB，本机跑不了。
+- TP8+DP 负载：每层机内 8 卡 AllReduce（前向列）加跨机 DP AllReduce（权重梯度列），两层分别 16 MB、64 MB，与 P0 负载的数据量相同。512 GPU 实测总字节 1.5972×10¹¹，与理论值 512 × 80 MiB × (2·7/8 + 2·63/64) 完全一致；512 个 GPU 都有流量。
+
+---
+
+## FIX-013 链路误码模型共用随机序列
+
+> 状态：已修复 ｜ 仓库与提交：SimAI（待提交） ｜ 日期：2026-11-03 ｜ 验证：见本条第 5 节
+
+### 1. 标题
+
+链路误码模型的随机序列在设备之间共用：按链路设置误码率时，所有链路的丢包序列完全相同；按全局 `ERROR_RATE_PER_LINK` 设置时，全网所有设备共用一个随机序列，丢包结果取决于 LP 和线程的执行顺序。
+
+### 2. 出错位置
+
+- 仓库：`SimAI`，文件 `astra-sim-alibabacloud/astra-sim/network_frontend/ns3/common.h`，函数 `SetupNetwork()`
+- 修复前第 844–849 行：全局 `rem`，`uv->SetStream(50)`
+- 修复前第 867–877 行：链路误码率大于 0 时新建 `rem`，同样 `uv->SetStream(50)`；否则把全局 `rem` 交给这条链路
+- `qbb.SetDeviceAttribute("ReceiveErrorModel", ...)` 之后的 `qbb.Install(snode, dnode)` 让链路两端的设备拿到同一个对象
+
+### 3. 出错原因
+
+- ns-3 的随机流由（种子，流编号，run 编号）唯一确定。每条链路都用 50 号流，所以每条链路的随机数序列完全相同：第 k 个包是否被丢，在所有链路上的结果都一样。
+- 设备属性是按指针设置的：同一条链路的两个方向共用一个模型；误码率为 0 的链路全部共用同一个全局模型。共用的模型被不同节点（不同 LP、不同线程）交替调用，谁先抽取取决于执行顺序，多线程下还是数据竞争。
+- 误码率为 0 时模型也会被调用，每个收到的包都抽一次随机数（不会丢包）。
+
+### 4. 出错后果
+
+- **实测**（修复前，P0 拓扑，DCQCN，`ERROR_RATE_PER_LINK`）：1e-5 时，单线程 2 次相同，8 线程 2 次都卡住且彼此不同（完成 3,511 / 3,794 条流）；1e-4 时，单线程和 8 线程 4 次全部卡住，结果各不相同。
+- **推导**：按链路设置误码率时，各链路丢包完全相关，不符合独立丢包的假设。
+- 误码率为 0 时（本项目目前所有实验）不丢包，结果不受影响。
+
+### 5. 修改方案
+
+- 每个接收设备（每条链路的每个方向）有自己的误码模型和随机流，流编号为 4·2²⁰ + 2 × 链路序号 + 方向，与 FIX-010 的流编号互不重叠，并随 `SEED` 变化。
+- 误码率取值规则不变：链路自己的误码率大于 0 时用链路的，否则用 `ERROR_RATE_PER_LINK`。
+- 误码率为 0 时不安装模型。不丢包的行为不变，也省掉了每个包一次的随机数抽取。
+- 验证：
+
+| 项目 | 结果 |
+| --- | --- |
+| 误码率 0：5 种 CC 与修复前（二进制 B）比较 | 全部相同 |
+| `ERROR_RATE_PER_LINK 1e-5` / `1e-4`：单线程按耗时排序 2 次、固定 LP 顺序 1 次、8 线程 2 次 | 每种误码率只有一种结果（1e-4 时的卡住是下一条待处理问题，卡住的位置也完全确定） |
+| 拓扑文件逐链路写 1e-5 vs 全局 `ERROR_RATE_PER_LINK 1e-5` | 7 次完全相同（两种写法的语义一致） |
+| 不同 SEED（1e-5） | SEED 1/2/3 结果不同 |
+| 丢包率（编译副本中临时埋点，测完撤回，撤回后编译产物与修复版逐字节相同） | 1e-3：80 个设备共收 138,293 包，丢 141 个，期望 138.3（z = +0.23）；1e-5：收 1,278,757 包，丢 14 个，期望 12.8（z = +0.34） |
+| 丢包相互独立 | 1e-3 时，有丢包的 49 个设备中首次丢包位置有 48 种（按修复前的写法，各链路的首次丢包位置全部相同）；1e-5 时 14 个设备 14 种 |
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码（common.h, SetupNetwork）
+Ptr<RateErrorModel> rem = CreateObject<RateErrorModel>();
+Ptr<UniformRandomVariable> uv = CreateObject<UniformRandomVariable>();
+rem->SetRandomVariable(uv);
+uv->SetStream(50);
+rem->SetAttribute("ErrorRate", DoubleValue(error_rate_per_link));
+...
+if (error_rate > 0) {
+  Ptr<RateErrorModel> rem = CreateObject<RateErrorModel>();
+  Ptr<UniformRandomVariable> uv = CreateObject<UniformRandomVariable>();
+  rem->SetRandomVariable(uv);
+  uv->SetStream(50);
+  rem->SetAttribute("ErrorRate", DoubleValue(error_rate));
+  ...
+  qbb.SetDeviceAttribute("ReceiveErrorModel", PointerValue(rem));
+} else {
+  qbb.SetDeviceAttribute("ReceiveErrorModel", PointerValue(rem));
+}
+NetDeviceContainer d = qbb.Install(snode, dnode);
+```
+
+```cpp
+// 修复后
+const int64_t ERROR_STREAM_BASE = 4 << 20;
+...
+NetDeviceContainer d = qbb.Install(snode, dnode);
+double rate = error_rate > 0 ? error_rate : error_rate_per_link;
+if (rate > 0) {
+  for (uint32_t k = 0; k < 2; k++) {
+    Ptr<UniformRandomVariable> uv = CreateObject<UniformRandomVariable>();
+    uv->SetStream(ERROR_STREAM_BASE + 2 * i + k);
+    Ptr<RateErrorModel> rem = CreateObject<RateErrorModel>();
+    rem->SetRandomVariable(uv);
+    rem->SetAttribute("ErrorRate", DoubleValue(rate));
+    rem->SetAttribute("ErrorUnit", StringValue("ERROR_UNIT_PACKET"));
+    DynamicCast<QbbNetDevice>(d.Get(k))->SetReceiveErrorModel(rem);
+  }
+}
+```
+
+---
+
+## FIX-014 新增：按 `FLOW_FILE` 注入点对点流
+
+> 状态：已完成 ｜ 仓库与提交：SimAI（待提交） ｜ 日期：2026-11-03 ｜ 验证：见本条第 5 节和 [s1-topology.md](s1-topology.md)
+
+### 1. 标题
+
+`FLOW_FILE` 配置项存在，但只读了第一行的流数，文件中的流从未被调度，无法在仿真中注入指定的点对点流。
+
+### 2. 出错位置
+
+- 仓库：`SimAI`，`astra-sim-alibabacloud/astra-sim/network_frontend/ns3/`
+- `common.h` `SetupNetwork()`：`flowf >> flow_num` 之后没有读取流，也没有任何地方调度它们（HPCC 原版 ns-3 的 `ScheduleFlowInputs` 在移植到 SimAI 时被去掉了）
+- `entry.h` `qp_finish()`、`send_finish()`：每个 QP 结束时都去 `sender_src_port_map` 查集合通信的 flowTag，查不到就 `exit(-1)`
+- `AstraSimNetwork.cc` `sim_finish()`：负载一结束就 `exit(0)`
+
+### 3. 出错原因
+
+SimAI 的流量只来自 astra-sim 的集合通信负载。拓扑测试、网络基线验证、Incast 微基准，以及推理、训推混合的流级负载，都需要“在指定时刻从 A 向 B 发 N 字节”的能力，平台没有。
+
+### 4. 出错后果
+
+- 无法单独验证拓扑、路由和 ECMP 的正确性，也无法做单流时延、吞吐的基准测试（S1、S2 都依赖它）。
+- 推理与训推混合负载无法在 ns-3 后端生成（AICB 的推理负载只支持 SimAI-Analytical）。
+
+### 5. 修改方案
+
+- `FLOW_FILE` 格式沿用 HPCC：第一行是流数，之后每行 `src dst pg dport size_bytes start_s`。建网后为每条流安装 RdmaClient，到开始时刻发出；sport 从 `portNumber[src][dst]` 分配（与集合通信流同一个计数器，不会重复）。
+- 注入流与集合通信流分开处理：结束时照常写 `fct.txt`，在接收端的 LP 上删除 RxQp（与 FIX-009 相同的方式），不进入 astra-sim。
+- 结束条件：负载完成且注入流全部完成。负载先完成时，等最后一条注入流完成再结束；如果仍有流卡住，按原逻辑以 `incomplete` 退出。
+- 输入检查：源、目的必须是 GPU 且不相同，大小大于 0，pg 为 0–7，开始时间不为负；声明的流数多于实际行数时报错退出。`FLOW_FILE` 不存在或只有 `0` 时行为与修改前完全相同。
+- 验证：
+
+| 项目 | 结果 |
+| --- | --- |
+| 不注入流时（`FLOW_FILE` 为 `0`），P0 拓扑 5 种 CC | 与修改前（FIX-013 的二进制）全部输出相同 |
+| `FLOW_FILE` 不存在 | 照常运行，结果与修改前相同 |
+| 负载 + 一条 5 ms 才开始的注入流 | 运行持续到 5.026 ms，注入流完成后才结束 |
+| 注入流在负载开始前完成 | 正常结束，结果与不注入时相同 |
+| 源为交换机编号、声明 3 条只写 2 条 | 分别报错退出（`invalid flow`、`cannot read 3 flows`） |
+| 单流时延与吞吐、路径、ECMP 分布、满载、多线程确定性 | 见 [s1-topology.md](s1-topology.md) 第 6 节 |
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码（common.h, SetupNetwork）：只读流数
+flowf >> flow_num;
+// 原代码（AstraSimNetwork.cc）：负载结束即退出
+int sim_finish() {
+  ...
+  finish_monitor("finished");
+  exit(0);
+}
+```
+
+```cpp
+// 修复后（common.h）
+flowf >> flow_num;
+for (uint32_t i = 0; i < flow_num; i++) {
+  InjectedFlow f;
+  flowf >> f.src >> f.dst >> f.pg >> f.dport >> f.size >> f.start_s;
+  injected_flows.push_back(f);
+}
+if (flow_num > 0 && !flowf) { /* 报错退出 */ }
+
+// 修复后（entry.h）
+void start_injected_flows() {            // main1 中 SetupNetwork 之后调用
+  for (const InjectedFlow &f : injected_flows) {
+    /* 检查输入 */
+    uint16_t port = portNumber[f.src][f.dst]++;
+    injected_keys.insert(std::make_tuple((uint32_t)port, f.src, f.dst));
+    RdmaClientHelper clientHelper(f.pg, serverAddress[f.src], serverAddress[f.dst], port, f.dport, f.size, ...);
+    clientHelper.Install(n.Get(f.src)).Start(Seconds(f.start_s));
+  }
+  injected_left = injected_flows.size();
+}
+// qp_finish：注入流只删除接收端 RxQp，最后一条且负载已完成时结束仿真
+if (is_injected(q, sid, did)) {
+  Simulator::ScheduleWithContext(did, Time(0), &receiver_qp_finish, sid, did, q->m_pg, q->sport,
+                                 (uint64_t)0, AstraSim::ncclFlowTag());
+  if (--injected_left == 0 && workload_done)
+    finish_simulation();
+  return;
+}
+// send_finish：注入流直接返回
+
+// 修复后（AstraSimNetwork.cc）
+int sim_finish() {
+  workload_done = true;
+  if (injected_left == 0)
+    finish_simulation();       // 原 sim_finish 的打印、finish_monitor、exit(0)
+  return 0;
+}
+```
 
 ---
 
@@ -635,10 +1128,10 @@ for(uint32_t j=0; j < qCnt; ++j){
 
 | 问题 | 位置 | 影响 | 计划 |
 | --- | --- | --- | --- |
-| 仿真结果不确定，也没有 `SEED`：ECMP 种子固定为交换机 ID，ns-3 随机数未设种子 | `switch-node.cc`、`common.h` | 实测：同一命令多次运行，CC 生效时结果不同；开监控后 HPCC 又完全相同，都得不到可控的独立样本。线索（假设，待证实）：同时发起的流分配 sport 的顺序不固定，跨服务器时会改变 ECMP 路径 | 下一步处理：查清根因后增加 `SEED` |
+| 512 GPU 单个 Ring 组仍跑不了 | 负载本身：全部 GPU 一个组做 Ring AllReduce，流数约与 GPU 数的平方成正比，每条流约 2.4 KB | FIX-012 去掉了 2.5 GB 基础占用（16 GPU 由 2.6 GB 降到 0.2 GB）。单 Ring 组 512 GPU 约 840 万条流，仍需约 20 GB；分层并行组（TP=8 机内 + DP 跨机）512 GPU 可以跑，见“FIX-009 至 FIX-012 的验证”。2026-11-02 的单 Ring 512 GPU 测试曾耗尽内存导致整机卡顿，**本机跑大规模仿真必须加内存硬上限并禁用交换** | 512 GPU 实验用分层并行组；确实需要单 Ring 组时到大内存服务器上跑 |
+| 丢包后没有超时重传，流会永远卡住 | ns-3 `rdma-hw.cc`：只有收到乱序包时发 NACK 的 go-back-N，没有任何重传定时器 | 实测（FIX-013 之后，P0 拓扑，DCQCN）：`ERROR_RATE_PER_LINK 1e-4` 时运行卡住，只完成 3,742/7,680 条流；1e-5 时 SEED 1、3 跑完，SEED 2 卡住。推导：丢掉一条流的最后一个数据包，或丢掉 ACK/NACK 后，发送端再也收不到触发重传的信号 | 本项目在无损 RoCE（PFC）下实验，误码率一律为 0，不受影响。要做丢包实验，先按网卡的重传超时（RoCE 的 local ACK timeout）加超时重传，并登记为新条目 |
 | 每条流的 sport 递增（`portNumber[src][dst]++`） | `entry.h` `SendFlow` | 建模偏差（不算 bug）：与 NCCL 持久 QP 的行为不符，问题二（ECMP 冲突逐轮重复）无法如实复现 | P0 实现“每连接固定 sport”模式 |
 | 数据流的 PG 写死为 3；交换机队列 1–7 只有轮询 | `entry.h` `SendFlow`、`broadcom-egress-queue.cc` | 内容三的网卡侧调度不受影响；“3 级队列”和“静态双优先级”基线做不了 | 随 FlowAttr 通道一起实现 |
 | `nic_rate` 取到第一条链路，通常是 NVLink；没有主机时无返回值 | `common.h` `get_nic_rate()` | 推导：只影响端口比网卡快时的 PFC 动态阈值，全 400G 拓扑无影响；NVSwitch 端口阈值也未按预期调整 | 随基线修复 |
 | NVLS 配跨服务器的 GPU 组时一条流都不发 | SimCCL / 前端 | 实测：`AS_NVLS_ENABLE=1`、16 GPU 组（2 台服务器）；现在返回 2 而不是假成功。8 GPU 组正常 | 用到时再查；实验不要这样配置 |
 | `SimAI.log` 写到 `/etc/astra-sim/`，目录不存在时日志被禁用 | `MockNcclLog.h` `LOG_PATH` | 只丢调试日志，不影响结果 | 需要调试日志时再改 |
-| 拓扑解析只认 A100/A800/H100/H800 | `common.h` `SetupNetwork` | 其他 GPU 型号（如 H20）被当作 NONE | 不处理：实验统一使用其中一种型号 |

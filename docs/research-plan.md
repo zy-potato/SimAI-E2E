@@ -83,13 +83,13 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 | CC 按 `CC_MODE` 分派：1 DCQCN、3 HPCC、7 TIMELY、8 DCTCP、10 HPCC-PINT | rdma-hw.cc `ReceiveAck/ReceiveCnp/AddQueuePair` | 内容一新增一个 CC_MODE（如 12=本文算法） |
 | 数据流的优先级组写死为 `pg=3`，交换机按 pg 入 8 个队列，PFC 按优先级生效 | entry.h、switch-node.cc、qbb-net-device.cc | 内容三需要把优先级从 flowTag 传到 pg，并让网卡按优先级调度、交换机按优先级出队 |
 | 网卡在 QP 之间做简单轮询 | qbb-net-device.cc `RdmaEgressQueue::GetNextQindex` | 内容三的网卡侧调度改这里 |
-| ECMP 哈希种子 = 交换机 ID，没有随机种子参数；结果**并不确定**（CC 生效时同一命令多次运行结果不同） | switch-node.cc `m_ecmpSeed` | “多随机种子重复实验”必须先加 SEED 配置（扰动 ECMP 种子与 ns-3 RNG） |
+| 结果不确定、没有种子参数（已修复，FIX-009 至 FIX-011）：现在同一 SEED 结果完全确定，与线程数无关；`SEED` 扰动 ECMP 种子与 ns-3 RNG，SEED=1 与原 ECMP 相同 | entry.h `qp_finish`、switch-mmu.cc、common.h | 运行器把 `sN` 映射为 `SEED N`；各 CC 用同一组 SEED 做成对比较 |
 | `ncclFlowTag` 定义在 astra-sim | `astra-sim/system/AstraNetworkAPI.hh` | 流属性先验（FlowAttr）的通道：flowTag → SendFlow → RdmaClient → QP |
 | Rail-optimized 拓扑中，同 rail 的跨机流量只过 ASW，不经过 PSW | gen_Topo_Template.py | 要复现 ECMP 冲突，流量必须经过 PSW（跨 rail / 跨 segment / 非 rail 拓扑），而且 `-psn ≥ 2` |
 
 ### 1.4 已知坑（详见第 1 次分析）
 
-> 已修复的问题按统一格式记录在 [simai-fixes.md](simai-fixes.md)（FIX-001 至 FIX-008），未修复的问题见该文的“待处理问题”。
+> 已修复的问题按统一格式记录在 [simai-fixes.md](simai-fixes.md)（FIX-001 起，以该文索引为准），未修复的问题见该文的“待处理问题”。
 
 1. ~~`AS_SEND_LAT` 实际单位是 µs~~ **已在 SimAI `fix/send-lat-unit` 中修正**：上游 1.7 在把延迟表改为 ns 时保留了多余的 `×1000`。修正后查表值和 `AS_SEND_LAT` 统一按 **ns** 计，并改用 `NanoSeconds()`。验证结果：新的 `AS_SEND_LAT=3000` 与旧的 `=3` 完全一致（1606.549 µs）；不设置时迭代时间从 389,322 µs 降到 1,910 µs；`=0` 为 1,522.5 µs；负值直接报错退出。**旧脚本、教程和上游文档中的 `AS_SEND_LAT=N`（按 µs 写的）需改为 `N×1000`**，修正前的实验结果不能和修正后直接比较。实验约定：训练端到端实验不设置（使用查表值），机理实验显式设置（如 `0` 或 `1000`），取值写入 manifest。
 2. ~~默认 conf 输出到 `/etc/astra-sim/simulation/`~~ **由运行器解决**：`run_experiment.py` 为每次运行生成 conf，输出都在运行目录下；路径打不开时立即报错。
@@ -97,9 +97,9 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 4. `scripts/build.sh -c ns3` 会删除 `extern/.../ns3-interface` 并从 `ns-3-alibabacloud` 重新复制。**只改 `ns-3-alibabacloud`**。
 5. 当前是 debug 编译（`-d debug --enable-mtp`），大规模实验建议改为 optimized。
 6. 拓扑解析只认 A100/A800/H100/H800；实验统一使用其中一种型号。
-7. **仿真结果对极小扰动非常敏感**：`AS_SEND_LAT` 只改 1 ns 或开关监控，单次结果都会变化（HPCC 结束时间实测在 2.32–2.45 ms 之间），但没有系统性偏差。因此不能用单次运行比较算法，对照组的监控设置必须相同（详见 simai-fixes.md“监控对仿真轨迹的影响”）。
+7. **仿真结果对极小扰动非常敏感**：`AS_SEND_LAT` 只改 1 ns 或开关监控，单次结果都会变化（HPCC 结束时间实测在 2.32–2.45 ms 之间），但没有系统性偏差。因此不能用单次运行比较算法，对照组的监控设置必须相同（详见 simai-fixes.md“监控对仿真轨迹的影响”）。FIX-009 至 FIX-011 之后，同一配置、同一 SEED 的结果完全确定，与线程数无关；独立样本靠不同 SEED。
 
-### 1.5 熟悉平台的练习（建议 1–2 周，结果记入 `SimAI-exp/experiments/P0-*`）
+### 1.5 熟悉平台的练习（建议 1–2 周，结果记入 `SimAI-exp/experiments/p0-*`）
 
 | # | 练习 | 目标产出 |
 | --- | --- | --- |
@@ -115,6 +115,8 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 ## 2. 搭建仿真拓扑与流量负载
 
 ### 2.1 拓扑
+
+> **2026-11-25 更新**：拓扑已定型为 4 类 × 3 个规模（T-RO51、T-HPN、T-RO25、T-ToR），文件在 `SimAI-exp/topo/s1/`，设计依据见 [scenario-plan.md](scenario-plan.md) 第 2–3 节，验证见 [s1-topology.md](s1-topology.md)。本节下面的“三档规模”是早期方案，以那两份文档为准。
 
 - **生成方式**：`gen_Topo_Template.py`（Spectrum-X / AlibabaHPN / DCN+）。报告设定为两层 Clos，8 GPU/服务器，8 NIC，200/400 Gb/s，规模 128–512 GPU。
 - **文件格式**：第一行 `节点数 GPU/服务器 NVSwitch数 交换机数 链路数 GPU型号`，第二行为 NVSwitch 和交换机 ID 列表，其余每行一条链路 `src dst 带宽 时延 误码率`。节点编号依次为 GPU → NVSwitch → ASW → PSW。
@@ -140,7 +142,7 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 
 **流级负载驱动的设计要点**（阶段 0 的核心开发项）：
 
-- 入口复用 conf 中闲置的 `FLOW_FILE`（common.h 已打开 `flowf` 并读取 `flow_num`）。每行一条流：`time src dst size class prio deadline tag`。
+- 入口复用 conf 中闲置的 `FLOW_FILE`。**已实现底层（FIX-014）**：格式沿用 HPCC，每行 `src dst pg dport size_bytes start_s`，可与集合通信负载同时运行。还要加的字段：`class prio deadline tag`（与 FlowAttr 通道一起做）。
 - 直接安装 RdmaClient，绕过 astra-sim；完成时写带 class/tag 的 FCT 记录，便于计算 TTFT/TPOT 的网络部分。
 - 与 astra-sim 共存时，sport 区间与 portNumber 要错开。
 
@@ -179,26 +181,26 @@ network-sim/                 ← Git 仓库 SimAI-E2E（main）
 │   ├── configs/             SimAI.conf 模板 + 各 CC/算法参数片段
 │   ├── topo/                拓扑生成参数（topo.yaml）+ 生成的拓扑文件
 │   ├── workloads/           generators/（生成器）+ generated/（生成结果，带参数清单）
-│   ├── experiments/         每个实验一个目录：spec.yaml（变量矩阵、种子）+ README（假设与预期）
+│   ├── experiments/         每个实验一个目录：spec.yaml（变量矩阵、重复次数）+ README（假设与预期）
 │   └── tools/               run_experiment.py 等运行器（生成独立运行目录、并行调度）
 └── SimAI-runs/              实验“输出”及其处理
     ├── analysis/            指标库、汇总与绘图脚本（metrics.md 写明口径）
-    └── <exp-id>/<run-id>/   manifest.json + raw/（git 忽略）+ summary.csv + figures/
+    └── <YYYYMM>/<MMDD>-<exp-id>/<case>/s<N>/   manifest.json + raw/（git 忽略）+ summary.csv + figures/
 ```
 
 **规则**：
 
 1. **算法只在 SimAI（及其 ns-3 子模块）中修改**。新算法通过 `CC_MODE` 或新配置开关启用；默认行为保持不变，保证基线随时可复现。
 2. **SimAI-exp 不写结果，SimAI-runs 不写配置**。运行器从 exp 读取规格，把输出写进 runs。
-3. 每次运行都生成独立目录和 `manifest.json`，内容包括：根仓库、SimAI、ns-3 三个仓库的 commit；是否有未提交修改（dirty 标志）；spec；种子；环境变量；命令行；主机名；耗时。**working tree 不干净时不允许跑正式实验**。
-4. 实验编号与研究阶段对应：`P0-xx`（平台与问题验证）、`RC1-xx`、`RC2-xx`、`RC3-xx`、`JE-xx`（联合评估）。
+3. 每次运行都生成独立目录和 `manifest.json`，内容包括：根仓库、SimAI、ns-3 三个仓库的 commit；是否有未提交修改（dirty 标志）；spec；重复编号；环境变量；命令行；主机名；耗时。**working tree 不干净时不允许跑正式实验**。
+4. 实验 id 写成 `<阶段>-<名字>`（如 `rc1-cc-baseline`），阶段为 `p0`（平台与问题验证）、`rc1`、`rc2`、`rc3`、`je`（联合评估）；结果目录由运行器按运行日期创建，规则见 `SimAI-runs/README.md`。
 5. 原始数据（fct/trace/log/监控文件）不进 git；`summary.csv`、图和 manifest 进 git。论文里的每张图都能追溯到一个 run-id。
 
 ### 3.2 一次实验的标准流程
 
 1. 在 `experiments/<id>/README.md` 写假设、自变量、预期结果。
-2. 写 `spec.yaml`：拓扑、负载、conf 片段、变量矩阵、种子。
-3. `python3 SimAI-exp/tools/run_experiment.py <id>` 生成 `SimAI-runs/<id>/<run-id>/` 并运行（`--jobs N` 并行）。
+2. 写 `spec.yaml`：拓扑、负载、conf 片段、变量矩阵、重复次数。
+3. `python3 SimAI-exp/tools/run_experiment.py <id>` 创建 `SimAI-runs/<YYYYMM>/<MMDD>-<id>/<case>/s<N>/` 并运行（`--jobs N` 并行）。
 4. `SimAI-runs/analysis/` 的脚本生成 summary 和图。
 5. 在实验 README 中补上结论，然后 commit。
 
@@ -230,10 +232,9 @@ network-sim/                 ← Git 仓库 SimAI-E2E（main）
 ### 4.3 建议的近期待办（P0，按依赖顺序）
 
 1. 搭好 git 结构（本次完成）。
-2. 修复 `AS_SEND_LAT` 单位（已完成）、打开监控并统一格式（已完成）、规范输出路径（已完成）、查清结果不确定的根因并加 SEED（下一步）。
-3. `run_experiment.py`、manifest、`analysis/monitor.py` 已完成；继续写指标汇总脚本，再用 L1–L6 练习验证流水线。
-4. 实现持久 QP 基线 + FlowAttr 通道 + 流级驱动。
-5. 用新流水线复现问题一/二/三，产出第 2 章的图。
+2. 修复 `AS_SEND_LAT` 单位（已完成）、打开监控并统一格式（已完成）、规范输出路径（已完成）、查清结果不确定的根因并加 SEED（已完成，FIX-009 至 FIX-011）、降低内存占用以支持 512 GPU 分层并行负载（已完成，FIX-012）。
+3. `run_experiment.py`、manifest、`analysis/monitor.py` 已完成；流注入（FIX-014）已完成。
+4. 之后按 [scenario-plan.md](scenario-plan.md) 第 5 节的 S1–S5 推进：S1 拓扑定型已完成（2026-11-25）；下一步 S2 网络与 CC 基线，然后 S3 负载、S4 其余基线、S5 问题复现。当前进度和下一步以根目录 `HANDOFF.md` 为准。
 
 ---
 
