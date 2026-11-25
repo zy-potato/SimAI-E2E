@@ -12,5 +12,8 @@ SimAI-runs/**/*.log
 SimAI-runs/**/*.tr
 SimAI-exp/workloads/generated/**/*.tmp
 
+# Claude Code: shared commands are tracked, personal settings are not
+.claude/settings.local.json
+
 # OS
 .DS_Store
