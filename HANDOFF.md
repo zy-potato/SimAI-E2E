@@ -48,6 +48,8 @@ git push origin main
 
 ### S2 网络与 CC 基线（下一步）
 
+**已拆分为 S2.1–S2.7，见 [docs/s2-network.md](docs/s2-network.md)**；下面是最初的问题清单，已并入该文档第 4 节。
+
 1. **配置审查**（`SimAI-exp/configs/base.conf`，现在是 SimAI 默认值，没有依据）：
    - `PACKET_PAYLOAD_SIZE 9000`：超过 RoCE 的 MTU 上限 4096；
    - ECN：`KMIN_MAP`/`KMAX_MAP`/`PMAX_MAP`，400G 的 KMIN 为 800 KB；200G 的 PMAX 为 0.8，其他速率为 0.2，不一致；
@@ -81,15 +83,16 @@ git push origin main
 
 ## 5. 下一步（下次会话从这里开始）
 
-1. 确认第 2 节的文档改动已提交推送（`git st-all` 三层都干净、不领先）；没有时先提醒。
-2. 开始 S2：写 `docs/s2-network.md`（仿照 `s1-topology.md`：范围、配置审查表、测试方案与验收标准），先做配置审查，再写微基准测试（放 `SimAI-exp/tests/s2/`）。
+1. 确认 `docs/s2-network.md` 已提交（`git st-all`）；没有时先提醒。
+2. 按 `docs/s2-network.md` 第 3 节的顺序做 S2：先 S2.1（release 编译评估，需用户同意切换时机）和 S2.2（基线参数按 HPCC `run.py` 定稿——第 4.1 节已列出代入 400G 后的值，还需在 HPCC 论文正文中确认 DCQCN 主实验用的是 `dcqcn` 还是 `dcqcn_paper`；环境参数给出建议），再 S2.3 平台修改（P1 `get_nic_rate`，视审查结果 P2 分交换机缓存）。**基线 = HPCC 开源实现 + `run.py` 参数，不改不调**（第 2 节）。
 
 ## 6. 待决定事项
 
 | 事项 | 由谁定 | 说明 |
 | --- | --- | --- |
 | 交换机逐包喷洒（G10）是否做 | 用户 | 作为 RC2 的参考上界，需要网卡乱序接收，工作量不小 |
-| 何时切换 release 编译 | 用户 | 切换后要开新批次 |
+| 何时切换 release 编译 | 用户 | 建议在 S2.1 切换（S2 之前没有需要追加的实验批次），前提是 release 与 debug 输出逐字节相同 |
+| 交换机缓存是否按交换机区分（S2 P2）、网卡处理时延是否建模（S2 P5） | 用户 | 环境参数，S2.2 给出建议后决定 |
 
 ## 7. 环境备忘
 
