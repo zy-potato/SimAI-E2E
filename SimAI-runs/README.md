@@ -4,19 +4,28 @@
 SimAI-runs/
 ├── analysis/                      指标库、汇总、绘图脚本
 │   └── monitor.py                 读取监控文件（下面的规则都已实现）
-└── <exp-id>/<run-id>/             run-id = <case>_s<seed>[_<tag>]
-    ├── manifest.json              三个仓库的 commit 和 dirty 标志、spec、命令、环境变量、状态、耗时
-    ├── run.conf                   仿真实际读取的配置
-    ├── raw/                       原始输出，git 忽略
-    │   ├── monitor/               所有监控文件都在这里，文件名固定
-    │   │   ├── qlen.csv  bw.csv  rate.csv  cnp.csv  pfc.csv  ports.csv  meta.csv
-    │   ├── fct.txt  mix.tr  send.txt  stdout.log  flow.txt  trace.txt
-    │   └── ncclFlowModel_*.csv
-    ├── summary.csv                该次运行的指标汇总（入库）
-    └── figures/                   图（入库）
+└── 202611/                        运行月份
+    └── 1102-rc1-cc-baseline/      <月日>-<实验 id>[-<tag>]：一批对照实验
+        └── dcqcn/                 case
+            └── s1/                第几次重复，只跑一次也有 s1；sN 用 SEED N 运行
+                ├── manifest.json  三个仓库的 commit 和 dirty 标志、spec、命令、环境变量、状态、耗时
+                ├── run.conf       仿真实际读取的配置
+                ├── raw/           原始输出，git 忽略
+                │   ├── monitor/   所有监控文件都在这里，文件名固定
+                │   │   ├── qlen.csv  bw.csv  rate.csv  cnp.csv  pfc.csv  ports.csv  meta.csv
+                │   ├── fct.txt  mix.tr  send.txt  stdout.log  flow.txt  trace.txt
+                │   └── ncclFlowModel_*.csv
+                ├── summary.csv    该次运行的指标汇总（入库）
+                └── figures/       图（入库）
 ```
 
-例如：`SimAI-runs/P0-00-monitor-check/dcqcn_s1/raw/monitor/qlen.csv`。论文里的每张图都必须能追溯到一个 run-id；working tree 不干净时不跑正式实验。
+例如：`SimAI-runs/202611/1102-rc1-cc-baseline/dcqcn/s1/raw/monitor/qlen.csv`。
+
+这些目录都由运行器创建，不需要手动建。`202611/1102-rc1-cc-baseline/dcqcn/s1` 就是这次运行的 run-id，也记录在 manifest 里，论文里的每张图都必须能追溯到一个 run-id；working tree 不干净时不跑正式实验。
+
+按阶段查找：`ls -d SimAI-runs/*/*-rc1-*`。
+
+`SimAI-runs/P0-00-monitor-check/` 是改用这个规则之前的结果，保持原样。
 
 ## 监控文件
 
@@ -48,7 +57,7 @@ import sys
 sys.path.insert(0, "SimAI-runs/analysis")
 import monitor
 
-run = "SimAI-runs/P0-00-monitor-check/dcqcn_s1"
+run = "SimAI-runs/202611/1102-p0-monitor-check/dcqcn/s1"
 win = monitor.Window(run)                   # 未正常结束的运行会报错，不会被误用
 ports = monitor.load_ports(run)
 for key, steps in monitor.load_qlen(run).items():     # key = (node, port, queue)
@@ -70,7 +79,27 @@ for key, steps in monitor.load_qlen(run).items():     # key = (node, port, queue
 
 ## 不会丢数据的规则
 
-- 默认：目录已存在就拒绝，整批都不运行，什么都不改。
-- `--tag v2`：写新目录，旧目录不动。
-- `--force`：旧目录改名为 `<run-id>.old-<时间>`，不删除；确认没用后自己手动删。
-- 输入有错（拓扑不存在、配置项冲突等）时，在动任何目录之前就退出。
+日期取命令启动的那一刻，整条命令只取一次，跑过午夜也不会拆到两个目录。
+
+| 情况 | 命令 | 结果 |
+| --- | --- | --- |
+| 今天第一次跑 | `run_experiment.py <id>` | 自动创建 `<YYYYMM>/<MMDD>-<id>/` |
+| 今天再跑一遍已有的 case | 同上 | 拒绝，什么都不改，并提示可用的做法 |
+| 今天补跑没跑过的 case | `--only hpcc` | 写进同一个目录 |
+| 给已有 case 增加重复 | `--only dcqcn --repeats 6-10` | 写进同一个目录 |
+| 第二天补跑 | `--only hpcc --date 1102` | 写回 `1102-<id>/`；该目录不存在时报错 |
+| 第二天正常跑 | `run_experiment.py <id>` | 新目录 `1103-<id>/` |
+| 想保留旧结果并整批重跑 | `--tag v2` | 新目录 `<MMDD>-<id>-v2/` |
+| 确认旧结果有问题 | `--force` | 旧的 `s1` 改名为 `s1.old-<时间>`，不删除；确认没用后自己手动删 |
+
+**一个日期目录就是一批对照实验，必须可比。** 把运行写进已有目录时，运行器会和里面已有的运行核对；下面任何一项不同都拒绝运行，`--force` 也不能绕过，需要用 `--tag` 另起一批：
+
+- 仿真器的指纹：二进制和它加载的全部 ns-3 动态库（`libns3*.so`）的哈希。ns-3 的模型代码都在动态库里，只改 ns-3 时二进制本身可能不变；
+- `spec.yaml` 的共用设置（`repeats` 和 `cases` 除外）；
+- 同一 case 的设置；
+- 拓扑和负载文件的哈希（case 单独指定时只和同一 case 比）；
+- 实验 id 和 tag（防止 `rc1-a --tag v2` 与实验 `rc1-a-v2` 撞名）。
+
+输入有错（拓扑不存在、配置项冲突、名字不合法等）时，在动任何目录之前就退出。
+
+**SEED 与可复现性**（FIX-009 至 FIX-011）：`sN` 用 `SEED N` 运行，`SEED` 由运行器写入，spec 里不能写。同一配置、同一 SEED 的结果完全确定，与线程数无关；不同 SEED 改变 ECN 标记、PINT 采样和 ECMP 路径。HPCC、TIMELY 自身没有随机性，在没有 ECMP 选择的拓扑上各个 SEED 结果相同，这是正确行为。`fct.txt`、`cnp.csv`、`pfc.csv` 由各 LP 在事件发生时写入，**行的先后**可能不同，内容相同，比较或读取前先排序。

@@ -68,8 +68,8 @@ git config alias.st-all '!git status -sb && git submodule foreach --recursive "g
 
 ```bash
 cd network-sim
-git add docs/xxx.md SimAI-exp/experiments/P0-01/
-git commit -m "exp(p0): add P0-01 smoke experiment spec"
+git add docs/xxx.md SimAI-exp/experiments/p0-smoke/
+git commit -m "exp(p0): add p0-smoke experiment spec"
 git push
 ```
 

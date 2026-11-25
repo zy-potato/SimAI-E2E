@@ -1,11 +1,11 @@
 # Baseline check of the monitor pipeline: every congestion control on one cross-server all-reduce.
-id: P0-00-monitor-check
+id: p0-monitor-check
 topology: topo/Spectrum-X_16g_8gps_400Gbps_H100
 workload: workloads/generated/p0-monitor/allreduce_16g.txt
 conf_template: configs/base.conf
 threads: 4
 timeout_s: 600
-seeds: 1
+repeats: 1
 env:
   AS_SEND_LAT: 3000
 conf:

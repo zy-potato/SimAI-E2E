@@ -13,7 +13,7 @@ ports.csv  Ports never written to qlen.csv/bw.csv were idle; use this file as th
 Time-based statistics are only valid inside the sampled window, so use Window(run) rather
 than the first and last row. load_meta() refuses runs that did not finish unless told otherwise.
 
-    python3 SimAI-runs/analysis/monitor.py SimAI-runs/<exp-id>/<run-id>
+    python3 SimAI-runs/analysis/monitor.py SimAI-runs/202611/1102-rc1-cc-baseline/dcqcn/s1
 """
 import bisect
 import csv
@@ -173,6 +173,8 @@ def main():
         meta = load_meta(run, require_finished=False)
     except ValueError as e:
         sys.exit(f"error: {e}")
+    except FileNotFoundError:
+        sys.exit(f"error: {run} is not a run; give a directory like <YYYYMM>/<MMDD>-<exp-id>/<case>/s1")
     print(f"status={meta['status']} end_ns={meta['end_ns']}")
     if meta["qlen_last_tick_ns"] <= meta["mon_start_ns"]:
         print("no sampled time span")

@@ -2,7 +2,9 @@
 
 基于发送端控制的 AI 训推场景 RDMA 网络传输优化算法研究（拥塞控制 / 多路径 / 多流调度），仿真平台为 [SimAI](https://github.com/aliyun/SimAI)。
 
-研究计划与规范：[docs/research-plan.md](docs/research-plan.md)　|　Git 操作规范：[docs/git-guide.md](docs/git-guide.md)　|　SimAI 修改与缺陷修复记录：[docs/simai-fixes.md](docs/simai-fixes.md)
+当前状态与下一步：[HANDOFF.md](HANDOFF.md)　|　Claude Code 工作规则：[CLAUDE.md](CLAUDE.md)
+
+研究计划与规范：[docs/research-plan.md](docs/research-plan.md)　|　拓扑、场景与平台路线图：[docs/scenario-plan.md](docs/scenario-plan.md)　|　Git 操作规范：[docs/git-guide.md](docs/git-guide.md)　|　SimAI 修改与缺陷修复记录：[docs/simai-fixes.md](docs/simai-fixes.md)
 
 ## 结构
 
@@ -25,8 +27,8 @@ cd network-sim/SimAI
 ## 运行实验
 
 ```bash
-python3 SimAI-exp/tools/run_experiment.py P0-00-monitor-check          # 运行
-python3 SimAI-runs/analysis/monitor.py SimAI-runs/P0-00-monitor-check/dcqcn_s1   # 查看
+python3 SimAI-exp/tools/run_experiment.py p0-monitor-check          # 运行，目录自动创建
+python3 SimAI-runs/analysis/monitor.py SimAI-runs/202611/1102-p0-monitor-check/dcqcn/s1   # 查看（路径换成实际日期）
 ```
 
 结果目录和监控文件格式见 [SimAI-runs/README.md](SimAI-runs/README.md)，实验配置见 [SimAI-exp/README.md](SimAI-exp/README.md)。`AS_SEND_LAT` 的单位是 ns。
