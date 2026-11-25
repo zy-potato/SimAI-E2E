@@ -25,12 +25,12 @@
 | FIX-006 | 监控数值错误（速率截断、计数器未初始化） | 网络层 | ns-3 / `rdma-hw.cc`、`switch-node.cc` | 已修复 | ns-3 `c05e7b1` | 2026-10-30 |
 | FIX-007 | CNP 计数不准确 | 网络层 | ns-3 / `rdma-hw.cc` | 已修复 | ns-3 `c05e7b1` | 2026-10-30 |
 | FIX-008 | 监控文件格式不统一，队列文件冗余且多优先级下会漏记 | 两层 | ns-3、SimAI | 已修复 | ns-3 `c05e7b1`、SimAI `5b269de` | 2026-10-30 |
-| FIX-009 | 接收端的处理在发送端的 LP 上执行，结果取决于 LP 的处理顺序 | 前端 | SimAI / `entry.h` | 已修复 | 待提交 | 2026-11-02 |
-| FIX-010 | ECN 标记和 PINT 的随机数取决于线程执行顺序 | 两层 | ns-3 / `switch-mmu`、`switch-node`、`rdma-hw`、`pint`；SimAI / `common.h` | 已修复 | 待提交 | 2026-11-02 |
-| FIX-011 | 增加 `SEED` 配置 | 前端 | SimAI / `common.h`；运行器 | 已修复 | 待提交 | 2026-11-02 |
-| FIX-012 | 交换机里只写不读的数组占用大量内存 | 网络层 | ns-3 / `switch-node`、`nvswitch-node` | 已修复 | 待提交 | 2026-11-02 |
-| FIX-013 | 链路误码模型共用随机序列 | 前端 | SimAI / `common.h` | 已修复 | 待提交 | 2026-11-03 |
-| FIX-014 | 新增：按 `FLOW_FILE` 注入点对点流 | 前端 | SimAI / `common.h`、`entry.h`、`AstraSimNetwork.cc` | 已完成 | 待提交 | 2026-11-03 |
+| FIX-009 | 接收端的处理在发送端的 LP 上执行，结果取决于 LP 的处理顺序 | 前端 | SimAI / `entry.h` | 已修复 | SimAI `cb562c0` | 2026-11-02 |
+| FIX-010 | ECN 标记和 PINT 的随机数取决于线程执行顺序 | 两层 | ns-3 / `switch-mmu`、`switch-node`、`rdma-hw`、`pint`；SimAI / `common.h` | 已修复 | ns-3 `cf4a87e`、SimAI `cb562c0` | 2026-11-02 |
+| FIX-011 | 增加 `SEED` 配置 | 前端 | SimAI / `common.h`；运行器 | 已修复 | SimAI `cb562c0`；根仓库 `be8f185` | 2026-11-02 |
+| FIX-012 | 交换机里只写不读的数组占用大量内存 | 网络层 | ns-3 / `switch-node`、`nvswitch-node` | 已修复 | ns-3 `cf4a87e` | 2026-11-02 |
+| FIX-013 | 链路误码模型共用随机序列 | 前端 | SimAI / `common.h` | 已修复 | SimAI `cb562c0` | 2026-11-03 |
+| FIX-014 | 新增：按 `FLOW_FILE` 注入点对点流 | 前端 | SimAI / `common.h`、`entry.h`、`AstraSimNetwork.cc` | 已完成 | SimAI `cb562c0` | 2026-11-03 |
 
 ## 条目模板
 
@@ -653,7 +653,7 @@ for(uint32_t j=0; j < qCnt; ++j){
 
 ## FIX-009 接收端的处理在发送端的 LP 上执行，结果取决于 LP 的处理顺序
 
-> 状态：已修复 ｜ 仓库与提交：SimAI（待提交） ｜ 日期：2026-11-02 ｜ 验证：见“FIX-009 至 FIX-012 的验证”
+> 状态：已修复 ｜ 仓库与提交：SimAI `cb562c0`（ns-3 指针 `cf4a87e`） ｜ 日期：2026-11-02 ｜ 验证：见“FIX-009 至 FIX-012 的验证”
 
 ### 1. 标题
 
@@ -735,7 +735,7 @@ Simulator::ScheduleWithContext(did, Time(0), &receiver_qp_finish, sid, did, q->m
 
 ## FIX-010 ECN 标记和 PINT 的随机数取决于线程执行顺序
 
-> 状态：已修复 ｜ 仓库与提交：ns-3-alibabacloud-e2e、SimAI（待提交） ｜ 日期：2026-11-02 ｜ 验证：见“FIX-009 至 FIX-012 的验证”
+> 状态：已修复 ｜ 仓库与提交：ns-3-alibabacloud-e2e `cf4a87e`、SimAI `cb562c0` ｜ 日期：2026-11-02 ｜ 验证：见“FIX-009 至 FIX-012 的验证”
 
 ### 1. 标题
 
@@ -791,7 +791,7 @@ rdmaHw->SetPintStream(PINT_NIC_STREAM_BASE + i);
 
 ## FIX-011 增加 `SEED` 配置
 
-> 状态：已修复 ｜ 仓库与提交：SimAI（待提交）；运行器在根仓库 ｜ 日期：2026-11-02 ｜ 验证：见“FIX-009 至 FIX-012 的验证”
+> 状态：已修复 ｜ 仓库与提交：SimAI `cb562c0`；运行器在根仓库 `be8f185` ｜ 日期：2026-11-02 ｜ 验证：见“FIX-009 至 FIX-012 的验证”
 
 ### 1. 标题
 
@@ -852,7 +852,7 @@ sw->SetEcmpSeed(ecmp_seed(sw->GetId()));
 
 ## FIX-012 交换机里只写不读的数组占用大量内存
 
-> 状态：已修复 ｜ 仓库与提交：ns-3-alibabacloud-e2e（待提交） ｜ 日期：2026-11-02 ｜ 验证：见“FIX-009 至 FIX-012 的验证”
+> 状态：已修复 ｜ 仓库与提交：ns-3-alibabacloud-e2e `cf4a87e`（SimAI 指针 `cb562c0`） ｜ 日期：2026-11-02 ｜ 验证：见“FIX-009 至 FIX-012 的验证”
 
 ### 1. 标题
 
@@ -911,7 +911,7 @@ m_bytes[inDev][ifIndex][qIndex] -= p->GetSize();
 | 修复前确认根因 | 旧二进制，生成器拓扑（无 ECN 标记），单线程 | 默认 LP 排序：4 次 3 种结果；固定 LP 顺序：8 次逐字节相同 |
 | 确定性（A） | 5 种 CC × 7 次：单线程按耗时排序 2 次、固定顺序 1 次、4 线程 2 次、8 线程 2 次 | 每种 CC 的 7 次**只有一种结果** |
 | 确定性（分层负载） | TP8+DP，64 GPU，1/4/8 线程 | 完全相同 |
-| 发送的流不变 | 修复前（`P0-00-monitor-check`）与修复后，比较 (源, 目的, 大小) 多重集合 | 5 种 CC 全部相同：7,680 条流，2.52 GB |
+| 发送的流不变 | 修复前（`P0-00-monitor-check`，该目录已于 2026-11-25 删除）与修复后，比较 (源, 目的, 大小) 多重集合 | 5 种 CC 全部相同：7,680 条流，2.52 GB |
 | 结果没有系统偏移 | 修复后 vs 修复前单次结果 | DCQCN 2.171 vs 2.244 ms（修复前 72 次波动 2.12–2.68），HPCC 2.358 vs 2.431，DCTCP 2.096 vs 2.139，PINT 2.448 vs 2.468，TIMELY 7.284 vs 7.161 ms |
 | FIX-012 与 ECMP 代码不改变结果 | B 与 A 比较：5 种 CC，不写 SEED（8 线程）和 `SEED 1`（单线程） | 10 组全部与 A 相同 |
 | SEED 产生不同样本 | B，P0 拓扑，8 线程 | DCQCN SEED 1–20 得到 20 种结果（结束时间 2.166–2.459 ms）；DCTCP SEED 1–10 得到 10 种（2.062–2.150 ms）；PINT 3 种；HPCC 3 个 SEED 相同（该拓扑没有 ECMP 选择，HPCC 不用 CNP；只有 CNP 计数不同） |
@@ -940,7 +940,7 @@ m_bytes[inDev][ifIndex][qIndex] -= p->GetSize();
 
 ## FIX-013 链路误码模型共用随机序列
 
-> 状态：已修复 ｜ 仓库与提交：SimAI（待提交） ｜ 日期：2026-11-03 ｜ 验证：见本条第 5 节
+> 状态：已修复 ｜ 仓库与提交：SimAI `cb562c0` ｜ 日期：2026-11-03 ｜ 验证：见本条第 5 节
 
 ### 1. 标题
 
@@ -1028,7 +1028,7 @@ if (rate > 0) {
 
 ## FIX-014 新增：按 `FLOW_FILE` 注入点对点流
 
-> 状态：已完成 ｜ 仓库与提交：SimAI（待提交） ｜ 日期：2026-11-03 ｜ 验证：见本条第 5 节和 [s1-topology.md](s1-topology.md)
+> 状态：已完成 ｜ 仓库与提交：SimAI `cb562c0` ｜ 日期：2026-11-03 ｜ 验证：见本条第 5 节和 [s1-topology.md](s1-topology.md)
 
 ### 1. 标题
 

@@ -25,7 +25,7 @@ SimAI-runs/
 
 按阶段查找：`ls -d SimAI-runs/*/*-rc1-*`。
 
-`SimAI-runs/P0-00-monitor-check/` 是改用这个规则之前的结果，保持原样。
+改用这个规则之前的结果（`SimAI-runs/P0-00-monitor-check/`，修复前、不可复现）已于 2026-11-25 删除。
 
 ## 监控文件
 

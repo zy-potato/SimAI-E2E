@@ -7,7 +7,7 @@
 ## 1. 原则
 
 1. **拓扑按真实集群的设计来，并写明对应的是哪一类真实网络。** 不追求“某个 GPU 数”，也不以“512 卡单 Ring”为目标（那只是平台压力测试）。
-2. **每个问题只在它真实会出现的拓扑和放置方式下研究，同时报告它不出现的情况**（适用边界本身是结论的一部分）。
+2. **每个问题只在它真实会出现的拓扑和放置方式下研究**：拓扑既要符合真实训推集群，又要让问题真实出现，再用算法解决它。
 3. **先用简单流量把网络和基线验证清楚，再上真实负载。** 平台问题和负载问题分开排查。
 4. 同一组对照实验的拓扑、负载、监控设置、SEED 集合必须相同（运行器会检查）。
 
@@ -28,10 +28,14 @@
 
 **对课题的含义**：
 
-- 问题二（ECMP 冲突逐轮重复）**是真实问题，但只在 A（跨 SU）、C（跨机架）、B 的双 ToR 端口选择，以及不连续放置时出现**。在 B 的单 segment 中，同 rail 流量没有冲突，RC2 在那里没有收益，这一点要作为适用边界写进论文。
+- **RC2 的实验原则（用户决定，2026-11-25）**：只在“符合真实训推环境、并且会产生 ECMP 冲突”的拓扑和流量上做实验，用 RC2 解决这个冲突；不专门做“没有冲突的拓扑上 RC2 无收益”的适用边界实验。
+- 选用的拓扑与流量（都已在 S1 中核对过等价路径数）：
+  - **T-ToR**（主拓扑）：Meta 式每机架一台 ToR，任何跨机架流量都有 16 路 ECMP，128～512 GPU 都会冲突；训练的 DP/PP 大流天然跨机架。
+  - **T-RO25**：DGX SuperPOD 式，512 GPU 为 2 个 SU，跨 SU 的流量有 32 路 ECMP。
+  - **T-HPN**：阿里 HPN 式双 ToR，网卡两个端口按哈希选出口（2 选 1），跨 rail 流量再经 spine。
+  - **跨 rail 流量**（T-RO51 上 16～64 路 ECMP）：真实训练栈通常会避开——NCCL 默认开启 PXN（先经 NVLink 转到同 rail 的 GPU 再发出），DeepEP 常规模式也先经 NVLink 转发；所以只在 PXN 关闭，或 DeepEP 低时延模式（推理 Decode 的 All-to-All 直接发往目标 GPU）时出现。T-RO51 上的 RC2 实验只用这类流量，并在论文中写明条件。
 - RC2 定位为“**不依赖交换机支持、发送端自己解决 ECMP 冲突**”的方案，主要对照普通 ECMP 和 QP 扩展（Meta 的做法）；交换机侧逐包喷洒作为参考上界（需要平台支持乱序接收，见 G10）。
 - RC1（同步 Incast）和 RC3（大小流冲突）发生在 ToR 出口和网卡上，在三类架构中都会出现，B 类拓扑是它们最干净的场景。
-- 这一节的定位需要和导师确认。
 
 ## 3. 拓扑
 
@@ -39,7 +43,7 @@
 
 | 编号 | 对应真实架构 | 512 GPU 的生成参数 | 512 GPU 时的结构 | 主要用途 |
 | --- | --- | --- | --- | --- |
-| **T-RO51** | B：Spectrum-X / HPN 式单 segment | `-topo Spectrum-X -g 512 -bw 400Gbps -gt H100` | 8 台 ASW（每 rail 1 台，下行 64、上行 64），64 台 PSW；同 rail 流量只过 1 台 ASW | RC1、RC3、推理、训推混合的主结果；RC2 的适用边界 |
+| **T-RO51** | B：Spectrum-X / HPN 式单 segment | `-topo Spectrum-X -g 512 -bw 400Gbps -gt H100` | 8 台 ASW（每 rail 1 台，下行 64、上行 64），64 台 PSW；同 rail 流量只过 1 台 ASW | RC1、RC3、推理、训推混合的主结果；RC2 只用跨 rail 流量 |
 | **T-HPN** | B：HPN 双 ToR | `-topo AlibabaHPN -g 512 -gt H100` | 每张网卡 2×200G 接 2 台 ASW；16 台 ASW，120 台 PSW | RC2：网卡端口哈希；验证 RC1/RC3 不依赖单 ToR |
 | **T-RO25** | A：DGX SuperPOD 式 32 台服务器一个 SU | `-topo Spectrum-X -g 512 -bw 400Gbps -gt H100 -npa 32 -psn 32` | 2 个 SU，16 台 ASW（下行 32、上行 32，1:1），32 台 PSW；跨 SU 有 32 条等价路径 | RC2 主拓扑之一（512 GPU）；256 GPU 时只有 1 个 SU，需配合不连续放置 |
 | **T-ToR** | C：Meta 式每机架一台 ToR | `-topo DCN+ -g 512 -gt H100 -bw 400Gbps -npa 16 -psn 16 -app 32` | 32 台 ToR（每台 2 台服务器、16 张网卡，上行 16，1:1），16 台 spine；任何跨机架流量 16 路 ECMP | RC2 主拓扑（128～512 GPU 都有 ECMP）；RC1 的跨机架 Incast |
@@ -93,7 +97,7 @@
 | 研究内容 | 主要场景 | 拓扑 | 主要指标 |
 | --- | --- | --- | --- |
 | RC1 自适应 CC | TR-M（Incast）、TR-μ（N 打 1）、IN（多个 Prefill 打一个 Decode） | T-RO51、T-ToR | CCT、队列峰值、PFC 暂停帧数、TTFT |
-| RC2 多路径 | TR-D、TR-M、MX-sep | T-ToR、T-RO25、T-HPN；T-RO51 作适用边界 | 链路负载不均衡度、CCT、重传字节数 |
+| RC2 多路径 | TR-D、TR-M、MX-sep；推理 Decode All-to-All（跨 rail） | T-ToR（主）、T-RO25、T-HPN；T-RO51 只用跨 rail 流量 | 链路负载不均衡度、CCT、重传字节数 |
 | RC3 多流调度 | IN、MX-shared、MX-sep | T-RO51 | TTFT、TPOT 及 P99、CCT |
 | 联合评估 | MX-sep、MX-shared | T-RO51、T-ToR | 以上全部 |
 

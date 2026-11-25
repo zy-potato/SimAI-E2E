@@ -5,47 +5,21 @@
 
 ## 1. 一句话状态
 
-仿真平台的**正确性**部分已经完成：修复 14 项（FIX-001 至 FIX-014）、结果可复现、有 SEED、S1 拓扑定型通过 244 项仿真检查。但 **10 月 31 日以后的全部工作都还没提交**；离开始三项课题实验，还差 S2（网络与 CC 基线）到 S5（问题复现）四个阶段。
+仿真平台的**正确性**部分已经完成：修复 14 项（FIX-001 至 FIX-014）、结果可复现、有 SEED、S1 拓扑定型通过 244 项仿真检查。到 FIX-014 为止的工作都已推送；离开始三项课题实验，还差 S2（网络与 CC 基线）到 S5（问题复现）四个阶段。
 
-## 2. 未提交的改动（最优先）
+## 2. 提交状态
 
-二进制（2026-11-03 14:59 编译）与源码一致，包含 FIX-001 至 FIX-014。
-
-| 仓库 | 改动 |
-| --- | --- |
-| `SimAI/ns-3-alibabacloud` | FIX-010（ECN/PINT 每节点随机流）、FIX-012（删除 `m_bytes`）：`switch-mmu`、`switch-node`、`nvswitch-node`、`rdma-hw`、`pint` |
-| `SimAI` | FIX-009（接收端处理移到接收端 LP）、FIX-010（分配流编号）、FIX-011（SEED）、FIX-013（误码模型）、FIX-014（`FLOW_FILE` 流注入）：`common.h`、`entry.h`、`AstraSimNetwork.cc`；ns-3 指针 |
-| 根仓库 | 运行器（按日期建目录、`sN`→`SEED N`、模拟器指纹含 ns-3 动态库）及其测试 `SimAI-exp/tests/runner/`；确定性回归 `SimAI-exp/tests/regress/`；S1 拓扑 `SimAI-exp/topo/s1/`、`tools/check_topology.py`、`tests/s1/`；负载 `workloads/generated/scale-tp8dp/`；文档（`scenario-plan.md`、`s1-topology.md`、`simai-fixes.md` 等）；`CLAUDE.md`、`HANDOFF.md`、`.claude/commands/handoff.md` |
-
-`SimAI-runs/P0-00-monitor-check/` 是修复前的旧数据，不能用于论文，不提交（见第 6 节）。
-
-提交命令（用户执行，由内向外）：
+- 已推送（2026-11-25）：ns-3 `cf4a87e`，SimAI `cb562c0`，根仓库 `1f59322`。二进制（2026-11-03 14:59 编译）与已推送的源码一致，包含 FIX-001 至 FIX-014。
+- 根仓库还有一批文档改动未提交：`HANDOFF.md`、`SimAI-runs/README.md`、`docs/simai-fixes.md`（填回 commit ID）、`docs/scenario-plan.md`、`SimAI-exp/topo/s1/README.md`（RC2 决定）。提交命令：
 
 ```bash
-cd ~/research/projects/network-sim/SimAI/ns-3-alibabacloud
-git add simulation/src/point-to-point/model
-git commit -m "fix(ns3): per-node RNG streams for ECN/PINT, drop write-only m_bytes (FIX-010, FIX-012)"
-git push e2e e2e-main
-
-cd ..
-git add astra-sim-alibabacloud/astra-sim/network_frontend/ns3/{common.h,entry.h,AstraSimNetwork.cc} ns-3-alibabacloud
-git commit -m "fix(infra): receiver work on its own LP, SEED, per-device error models, FLOW_FILE injection (FIX-009, FIX-010, FIX-011, FIX-013, FIX-014)"
-git push sender e2e-main
-
-cd ..
-git add SimAI-exp/tools/run_experiment.py SimAI-exp/tests/runner SimAI-exp/README.md SimAI-exp/experiments \
-        SimAI-runs/README.md SimAI-runs/analysis/monitor.py README.md docs/git-guide.md
-git commit -m "feat(exp): date-based run dirs, SEED per repeat, simulator fingerprint incl. ns-3 libs"
-git add SimAI docs/simai-fixes.md docs/research-plan.md SimAI-exp/tests/regress SimAI-exp/workloads/generated/scale-tp8dp
-git commit -m "chore(submodule): bump SimAI (FIX-009..014), add determinism regression"
-git add docs/scenario-plan.md docs/s1-topology.md SimAI-exp/topo/s1 SimAI-exp/tools/check_topology.py SimAI-exp/tests/s1
-git commit -m "exp(s1): topology set T-RO51/T-HPN/T-RO25/T-ToR with static and simulation checks"
-git add CLAUDE.md HANDOFF.md .claude/commands .gitignore
-git commit -m "docs: add CLAUDE.md, HANDOFF.md and /handoff command"
+cd ~/research/projects/network-sim
+git add HANDOFF.md SimAI-runs/README.md docs/simai-fixes.md docs/scenario-plan.md SimAI-exp/topo/s1/README.md
+git commit -m "docs: fill FIX-009..014 commit ids, RC2 topology decision, drop pre-fix P0 data"
 git push origin main
 ```
 
-提交后：把三个仓库的 commit ID 填回 `docs/simai-fixes.md` 索引中 FIX-009 至 FIX-014 的“待提交”。
+- git 推送走代理 `http://127.0.0.1:27890`（FlClash，`~/.gitconfig` 的 `http.proxy`）。2026-11-25 删除了失效的 GitHub 专用代理（1080 端口），备份在 `~/.gitconfig.bak-20261125`。换代理软件或端口时改这里。
 
 ## 3. 平台状态（相对课题实验）
 
@@ -107,17 +81,15 @@ git push origin main
 
 ## 5. 下一步（下次会话从这里开始）
 
-1. 确认用户已按第 2 节提交；没有提交时先提醒。
+1. 确认第 2 节的文档改动已提交推送（`git st-all` 三层都干净、不领先）；没有时先提醒。
 2. 开始 S2：写 `docs/s2-network.md`（仿照 `s1-topology.md`：范围、配置审查表、测试方案与验收标准），先做配置审查，再写微基准测试（放 `SimAI-exp/tests/s2/`）。
 
 ## 6. 待决定事项
 
 | 事项 | 由谁定 | 说明 |
 | --- | --- | --- |
-| RC2 的定位和拓扑等效做法 | 用户与导师 | `scenario-plan.md` 第 2 节：问题二只在跨 SU、跨机架、双 ToR 端口和不连续放置时出现；单 segment 的 rail 网络作为适用边界 |
 | 交换机逐包喷洒（G10）是否做 | 用户 | 作为 RC2 的参考上界，需要网卡乱序接收，工作量不小 |
 | 何时切换 release 编译 | 用户 | 切换后要开新批次 |
-| `SimAI-runs/P0-00-monitor-check/`（修复前数据）是否删除 | 用户 | 不可复现、不能用于论文 |
 
 ## 7. 环境备忘
 
@@ -128,6 +100,7 @@ git push origin main
 
 ## 8. 会话日志（新的在上）
 
+- **2026-11-25（续）**：用户已在本地提交全部改动；推送失败的原因是 `~/.gitconfig` 中失效的 GitHub 代理（1080 端口），已删除，连通性测试通过，推送待用户执行。按用户决定删除修复前的旧数据 `SimAI-runs/P0-00-monitor-check/`。向用户解释了 RC2 的适用范围。用户已推送三层仓库（ns-3 `cf4a87e`，SimAI `cb562c0`，根仓库 `1f59322`），commit ID 已填回 `simai-fixes.md`。**用户决定 RC2 只在“真实且会冲突”的拓扑上做（T-ToR 为主，T-RO25、T-HPN，T-RO51 只用跨 rail 流量），不做适用边界实验**，已写入 `scenario-plan.md` 第 2 节。
 - **2026-11-25**：补完 S1 最后一个拓扑（T-ToR_512g 26 项通过，与 11-03 结果一致），S1 完成；运行器测试从临时目录迁入 `SimAI-exp/tests/runner/`（126 项通过）；新增确定性回归 `tests/regress/determinism.py`（5 种 CC 结果与 FIX-013 时一致）；更新 research-plan、scenario-plan 中过时的部分；新增 CLAUDE.md、HANDOFF.md、`/handoff`。
 - **2026-11-03**：FIX-013（误码模型）；拓扑与场景调研，写 `scenario-plan.md`（4 类拓扑、S1–S5 路线图、缺口 G1–G10）；S1 拓扑集合、`check_topology.py`、`tests/s1/s1.py`；FIX-014（流注入）；S1 仿真测试跑到 218 项时会话中断。
 - **2026-11-02**：查清结果不确定的根因，FIX-009 至 FIX-012（确定性、SEED、内存），运行器改为按日期建目录；512 GPU 改用 TP8+DP 负载。512 GPU 单 Ring 测试耗尽内存导致整机卡死，此后所有仿真加内存硬上限。
