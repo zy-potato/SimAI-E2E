@@ -31,10 +31,10 @@
 | FIX-012 | 交换机里只写不读的数组占用大量内存 | 网络层 | ns-3 / `switch-node`、`nvswitch-node` | 已修复 | ns-3 `cf4a87e` | 2026-11-02 |
 | FIX-013 | 链路误码模型共用随机序列 | 前端 | SimAI / `common.h` | 已修复 | SimAI `cb562c0` | 2026-11-03 |
 | FIX-014 | 新增：按 `FLOW_FILE` 注入点对点流 | 前端 | SimAI / `common.h`、`entry.h`、`AstraSimNetwork.cc` | 已完成 | SimAI `cb562c0` | 2026-11-03 |
-| FIX-015 | PFC 动态阈值按 NVLink 速率而不是网卡速率调整 | 前端 | SimAI / `common.h` | 已修复 | 待提交 | 2026-11-25 |
-| FIX-016 | 编译方式由 debug 改为 release（保留断言） | 编译 | SimAI / `build.sh` ×2；根仓库 `test_runner.py` | 已完成 | 待提交 | 2026-11-25 |
-| FIX-017 | 新增：交换机缓存按端口总速率折算（`BUFFER_MB_PER_TBPS`） | 前端 | SimAI / `common.h` | 已完成 | 待提交 | 2026-11-25 |
-| FIX-018 | 包的串行化时间和发包间隔向下取整到整纳秒，发送比标称速率快 | 网络层 | ns-3 / `data-rate`、`qbb-net-device`、`rdma-hw`、`rdma-queue-pair.h` | 已修复 | 待提交 | 2026-11-26 |
+| FIX-015 | PFC 动态阈值按 NVLink 速率而不是网卡速率调整 | 前端 | SimAI / `common.h` | 已修复 | SimAI `c10ca9c` | 2026-11-25 |
+| FIX-016 | 编译方式由 debug 改为 release（保留断言） | 编译 | SimAI / `build.sh` ×2；根仓库 `test_runner.py` | 已完成 | SimAI `c10ca9c`；根仓库 `a3a48d4` | 2026-11-25 |
+| FIX-017 | 新增：交换机缓存按端口总速率折算（`BUFFER_MB_PER_TBPS`） | 前端 | SimAI / `common.h` | 已完成 | SimAI `c10ca9c` | 2026-11-25 |
+| FIX-018 | 包的串行化时间和发包间隔向下取整到整纳秒，发送比标称速率快 | 网络层 | ns-3 / `data-rate`、`qbb-net-device`、`rdma-hw`、`rdma-queue-pair.h` | 已修复 | ns-3 `2e4b5d4`（SimAI `c10ca9c` 更新指针） | 2026-11-26 |
 
 ## 条目模板
 
@@ -1128,7 +1128,7 @@ int sim_finish() {
 
 ## FIX-015 PFC 动态阈值按 NVLink 速率而不是网卡速率调整
 
-> 状态：已修复 ｜ 仓库与提交：SimAI（待提交） ｜ 日期：2026-11-25 ｜ 验证：见本条第 5 节
+> 状态：已修复 ｜ 仓库与提交：SimAI `c10ca9c` ｜ 日期：2026-11-25 ｜ 验证：见本条第 5 节
 
 ### 1. 标题
 
@@ -1200,7 +1200,7 @@ if (nic_rate == 0) { /* 报错退出 */ }
 
 ## FIX-016 编译方式由 debug 改为 release（保留断言）
 
-> 状态：已完成 ｜ 仓库与提交：SimAI（待提交） ｜ 日期：2026-11-25 ｜ 验证：见本条第 5 节
+> 状态：已完成 ｜ 仓库与提交：SimAI `c10ca9c`、根仓库 `a3a48d4` ｜ 日期：2026-11-25 ｜ 验证：见本条第 5 节
 
 ### 1. 标题
 
@@ -1252,7 +1252,7 @@ SOURCE_NS3_BIN_DIR=.../build/scratch/ns3.36.1-AstraSimNetwork
 
 ## FIX-017 新增：交换机缓存按端口总速率折算（`BUFFER_MB_PER_TBPS`）
 
-> 状态：已完成 ｜ 仓库与提交：SimAI（待提交） ｜ 日期：2026-11-25 ｜ 验证：见本条第 5 节
+> 状态：已完成 ｜ 仓库与提交：SimAI `c10ca9c` ｜ 日期：2026-11-25 ｜ 验证：见本条第 5 节
 
 ### 1. 标题
 
@@ -1307,7 +1307,7 @@ sw->m_mmu->ConfigBufferSize(switch_buffer);
 
 ## FIX-018 包的串行化时间和发包间隔向下取整到整纳秒，发送比标称速率快
 
-> 状态：已修复 ｜ 仓库与提交：ns-3（待提交） ｜ 日期：2026-11-26 ｜ 验证：见本条第 5 节
+> 状态：已修复 ｜ 仓库与提交：ns-3 `2e4b5d4` ｜ 日期：2026-11-26 ｜ 验证：见本条第 5 节
 
 ### 1. 标题
 

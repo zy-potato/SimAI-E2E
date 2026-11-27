@@ -5,15 +5,12 @@
 
 ## 1. 一句话状态
 
-**S2 完成（2026-11-27）**，平台可以进入 S3 负载。S2 期间的平台修改：FIX-015（T-HPN PFC 阈值）、FIX-016（release 编译，快 5–6 倍、输出不变）、FIX-017（缓存按端口速率折算）、FIX-018（串行化时间精确，ns-3）。定稿配置：包长 4096、缓存 3.125 MB/Tbps、链路 1 µs（`configs/base.conf`、`topo/s1/gen.sh`），三种基线参数在 `configs/cc/`。验证：S1 回归 221/221、网络层 N1–N4 28/28、基线 C1–C4 35/35（三种 CC 与 HPCC 原版逐函数一致）、512 GPU 压力 60 次全部完成、1/8 线程一致、确定性参考 `tests/regress/determinism-ref.txt`、运行器 137/137。**三层仓库的改动都未提交，提交命令见第 5 节**。
+**S2 完成（2026-11-27）**，平台可以进入 S3 负载。S2 期间的平台修改：FIX-015（T-HPN PFC 阈值）、FIX-016（release 编译，快 5–6 倍、输出不变）、FIX-017（缓存按端口速率折算）、FIX-018（串行化时间精确，ns-3）。定稿配置：包长 4096、缓存 3.125 MB/Tbps、链路 1 µs（`configs/base.conf`、`topo/s1/gen.sh`），三种基线参数在 `configs/cc/`。验证：S1 回归 221/221、网络层 N1–N4 28/28、基线 C1–C4 35/35（三种 CC 与 HPCC 原版逐函数一致）、512 GPU 压力 60 次全部完成、1/8 线程一致、确定性参考 `tests/regress/determinism-ref.txt`、运行器 137/137。S2 的改动已全部推送（第 2 节）。
 
 ## 2. 提交状态
 
-- 已推送：ns-3 `cf4a87e`，SimAI `cb562c0`，根仓库为用户最后推送的版本。
-- **ns-3 有未提交改动**（FIX-018）：`simulation/src/network/utils/data-rate.{h,cc}`、`simulation/src/point-to-point/model/qbb-net-device.{h,cc}`、`rdma-hw.cc`、`rdma-queue-pair.h`。
-- **SimAI 有未提交改动**（FIX-015、FIX-016、FIX-017）：`astra-sim-alibabacloud/astra-sim/network_frontend/ns3/common.h`、`astra-sim-alibabacloud/build/astra_ns3/build.sh`、`scripts/build.sh`。当前二进制（2026-11-26 release 编译，含 FIX-015 至 FIX-018）与 SimAI、ns-3 的源码一致。
-- **根仓库有未提交改动**：`configs/base.conf`、`configs/cc/`（新）、`topo/s1/gen.sh` 与重新生成的拓扑、`tools/run_experiment.py`（`conf_files`）、`tools/check_topology.py`、`tests/simlib.py`（新）、`tests/s2/`（新：`net.py`、`cc.py`、`stress.py`、`upstream_diff.py`）、`tests/s1/s1.py`、`tests/regress/determinism.py`、`tests/regress/determinism-ref.txt`（新，FIX-018 后三种基线的参考哈希）、`tests/runner/test_runner.py`、`experiments/p0-monitor-check/spec.yaml`、`SimAI-exp/README.md`、`docs/`（s2-network、simai-fixes、research-plan、scenario-plan）、`CLAUDE.md`、本文件。
-- 提交顺序：ns-3 → SimAI → 根仓库，命令见第 5 节。
+- 已推送（2026-11-27，S2 全部改动）：ns-3 `2e4b5d4`（FIX-018），SimAI `c10ca9c`（FIX-015/016/017 与 ns-3 指针），根仓库 `a3a48d4`。
+- 之后的未提交改动：`docs/simai-fixes.md`（填 FIX-015 至 FIX-018 的 commit ID）、本文件。
 - git 推送走代理 `http://127.0.0.1:27890`（FlClash，`~/.gitconfig` 的 `http.proxy`）。
 
 ## 3. 平台状态（相对课题实验）
@@ -78,10 +75,16 @@
 
 ## 5. 下一步（下次会话从这里开始）
 
-1. **用户提交 S2 的改动**（命令见本会话末尾的回复，顺序 ns-3 → SimAI → 根仓库），提交后把 commit ID 填回 `docs/simai-fixes.md` 的 FIX-015 至 FIX-018。
-2. 开始 S3 负载（第 4 节 S3，`docs/scenario-plan.md` 第 5 节）：本机没有 `torch`，先决定 AICB 负载的生成方式；推理、Incast、训推混合负载只有 FLOW_FILE 底层。
+1. 提交第 2 节的小改动（只有根仓库）。
+2. 开始 S3 负载（第 4 节 S3，`docs/scenario-plan.md` 第 5 节；已定事项见 5.1 节）：先把 S3 拆成步骤写进新的 `docs/s3-workload.md`（仿照 `s2-network.md`），再装 CPU 版 `torch`（独立虚拟环境）、生成 TR-D/TR-M，写推理流生成脚本（IN），验证训推混合（G3/G9）。
 3. 以后改 SimAI 前后用 `determinism.py <输出目录> --compare SimAI-exp/tests/regress/determinism-ref.txt` 确认结果不变（参考只对当前 `base.conf` 和 `configs/cc/` 有效）；改了按包计时的代码再跑 `tests/s2/net.py`、`cc.py`。
 4. 写论文时说明：TIMELY 的 T_low/MinRtt 和 DCQCN 的定时器是 HPCC 原文的设置，未随 400G 缩放，TIMELY 在 400G 下利用率低（`s2-network.md` 7.6 节）。
+
+## 5.1 S3 的已定事项（用户 2026-11-27）
+
+- **决策原则**：其余事项由 Claude 按推荐决定，标准是实验能正常进行、结果和数据符合实际；不可逆或可能搞坏项目的操作仍要先问。
+- **装 CPU 版 `torch`**：装在独立虚拟环境里（不动系统 Python），只用于 AICB 生成负载。AICB 生成通信负载时 `torch` 只用来构建模型结构、推算各层通信量，不做真实计算；`--aiob_enable`（在 GPU 上实测算子时间）需要 H100 这类目标 GPU 和 vllm/DeepGEMM，本机 MX450 不能用，测出来的时间也不代表 H100。计算时间改用可查来源的估算（按 FLOPs、H100 峰值算力和公开的 MFU），在 S3 中定。
+- **推理请求长度**：用公开 LLM 推理真实轨迹（Azure LLM inference trace 或 Mooncake trace）的输入/输出长度分布；到达过程按 `scenario-plan.md` 4.2 节（泊松，负载可调）。逻辑：输入长度 → Prefill 生成的 KV Cache 大小 → Prefill→Decode 的 KV 大流；输出长度 → 解码步数 → 每步一次 EP All-to-All 小流；对应指标 TTFT（含 KV 传输）、TPOT（含 All-to-All）。
 
 ## 6. 待决定事项
 
