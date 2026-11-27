@@ -7,9 +7,14 @@ GEN=$HERE/../../../SimAI/astra-sim-alibabacloud/inputs/topo/gen_Topo_Template.py
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
+# NIC and switch links: 1 us each (provisional, S2 / docs/s2-network.md 4.3): the same as the HPCC paper's simulations,
+# giving a base RTT of 4 us within a leaf and 8 us through a spine, close to HPCC's testbed (5.4 / 8.5 us).
+# ns-3 has no NIC or switch processing delay, so the link delay stands for cable + switch + NIC.
+LINK_LATENCY=0.001ms
+
 gen() {  # gen <id> <gpus> <generator arguments...>
   local id=$1 g=$2; shift 2
-  (cd "$TMP" && python3 "$GEN" -g "$g" -gt H100 "$@" > /dev/null)
+  (cd "$TMP" && python3 "$GEN" -g "$g" -gt H100 -l "$LINK_LATENCY" "$@" > /dev/null)
   mv "$TMP"/* "$HERE/${id}_${g}g"
   echo "${id}_${g}g: $*"
 }

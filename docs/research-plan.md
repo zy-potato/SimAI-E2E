@@ -95,7 +95,7 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 2. ~~默认 conf 输出到 `/etc/astra-sim/simulation/`~~ **由运行器解决**：`run_experiment.py` 为每次运行生成 conf，输出都在运行目录下；路径打不开时立即报错。
 3. ~~监控从未启动、命名错误、数值截断~~ **已修复**（FIX-004 至 FIX-008）。监控文件的位置和格式见 `SimAI-runs/README.md`。
 4. `scripts/build.sh -c ns3` 会删除 `extern/.../ns3-interface` 并从 `ns-3-alibabacloud` 重新复制。**只改 `ns-3-alibabacloud`**。
-5. 当前是 debug 编译（`-d debug --enable-mtp`），大规模实验建议改为 optimized。
+5. 编译方式已改为 release 加断言（`-d release --enable-asserts --enable-mtp`，FIX-016），输出与 debug 逐字节相同，快 5–6 倍。
 6. 拓扑解析只认 A100/A800/H100/H800；实验统一使用其中一种型号。
 7. **仿真结果对极小扰动非常敏感**：`AS_SEND_LAT` 只改 1 ns 或开关监控，单次结果都会变化（HPCC 结束时间实测在 2.32–2.45 ms 之间），但没有系统性偏差。因此不能用单次运行比较算法，对照组的监控设置必须相同（详见 simai-fixes.md“监控对仿真轨迹的影响”）。FIX-009 至 FIX-011 之后，同一配置、同一 SEED 的结果完全确定，与线程数无关；独立样本靠不同 SEED。
 
@@ -234,7 +234,7 @@ network-sim/                 ← Git 仓库 SimAI-E2E（main）
 1. 搭好 git 结构（本次完成）。
 2. 修复 `AS_SEND_LAT` 单位（已完成）、打开监控并统一格式（已完成）、规范输出路径（已完成）、查清结果不确定的根因并加 SEED（已完成，FIX-009 至 FIX-011）、降低内存占用以支持 512 GPU 分层并行负载（已完成，FIX-012）。
 3. `run_experiment.py`、manifest、`analysis/monitor.py` 已完成；流注入（FIX-014）已完成。
-4. 之后按 [scenario-plan.md](scenario-plan.md) 第 5 节的 S1–S5 推进：S1 拓扑定型已完成（2026-11-25）；下一步 S2 网络与 CC 基线，然后 S3 负载、S4 其余基线、S5 问题复现。当前进度和下一步以根目录 `HANDOFF.md` 为准。
+4. 之后按 [scenario-plan.md](scenario-plan.md) 第 5 节的 S1–S5 推进：S1 拓扑定型已完成（2026-11-25），S2 网络与 CC 基线已完成（2026-11-27，[s2-network.md](s2-network.md)）；下一步 S3 负载，然后 S4 其余基线、S5 问题复现。当前进度和下一步以根目录 `HANDOFF.md` 为准。
 
 ---
 

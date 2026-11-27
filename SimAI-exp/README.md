@@ -5,7 +5,7 @@
 | 目录 | 内容 |
 | --- | --- |
 | `env/` | 编译脚本、环境变量（`AS_SEND_LAT` 等，单位 ns）、Python 依赖 |
-| `configs/` | `base.conf` 模板（由上游 `SimAI.conf` 去掉输出路径并开启监控而来，输出路径由运行器填写） |
+| `configs/` | `base.conf`：环境参数模板（包长、缓存、监控等，不含 CC 参数；输出路径由运行器填写）；`cc/`：三种基线 DCQCN、TIMELY、HPCC 的参数文件（取自 HPCC 论文，见 `docs/s2-network.md` 第 4.1 节，不能改），以及网卡为 200G 时（T-HPN）的覆盖文件 `<cc>-nic200g.conf` |
 | `topo/` | 拓扑生成参数 `topo.yaml` 与生成的拓扑文件（T-mech / T-main / T-stress） |
 | `workloads/generators/` | 负载生成器：微基准、AICB 训练、Incast、推理（PD 分离）、训推混合 |
 | `workloads/generated/` | 生成结果，每份附带参数清单 |
@@ -19,7 +19,7 @@
 **只有新建实验时才手动建目录，且只建一次；结果目录都由运行器创建。**
 
 1. 复制 `experiments/p0-monitor-check/`，改目录名，并把 `spec.yaml` 的 `id` 改成相同的名字（两者不同时运行器会报错，防止复制后忘改）。
-2. 编辑 `spec.yaml`：路径相对于 `SimAI-exp/`；`conf` 是所有 case 共用的配置，每个 case 的 `conf` 覆盖它；case 里也可以写 `topology`、`workload`、`env`、`threads`、`timeout_s`；`repeats: 5` 表示每个 case 跑 5 次。写错键名（比如 `seeds`）时运行器会报错。
+2. 编辑 `spec.yaml`：路径相对于 `SimAI-exp/`；`conf_files` 是按顺序叠加的参数文件（spec 级和 case 级都可写，例如 case 里写 `conf_files: [configs/cc/hpcc.conf]`，T-HPN 再加 `configs/cc/hpcc-nic200g.conf`）；`conf` 是所有 case 共用的配置，每个 case 的 `conf` 覆盖它。合并顺序：`conf_template` < `conf_files` < spec 的 `conf` < case 的 `conf`。**每个 case 都必须带一个 CC 参数文件**，`base.conf` 里没有 CC 参数和 ECN 阈值；case 里也可以写 `topology`、`workload`、`env`、`threads`、`timeout_s`；`repeats: 5` 表示每个 case 跑 5 次。写错键名（比如 `seeds`）时运行器会报错。
 3. 提交代码（三层仓库都要干净），然后运行：
 
 ```bash

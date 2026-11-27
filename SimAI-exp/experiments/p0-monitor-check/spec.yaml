@@ -1,4 +1,4 @@
-# Baseline check of the monitor pipeline: every congestion control on one cross-server all-reduce.
+# Baseline check of the monitor pipeline: the three baseline congestion controls on one cross-server all-reduce.
 id: p0-monitor-check
 topology: topo/Spectrum-X_16g_8gps_400Gbps_H100
 workload: workloads/generated/p0-monitor/allreduce_16g.txt
@@ -16,13 +16,10 @@ conf:
   BW_MON_INTERVAL: 10
   QP_MON_INTERVAL: 1
 cases:
+  # Baseline parameters come from configs/cc (docs/s2-network.md 4.1); base.conf holds no CC parameters.
   - name: dcqcn
-    conf: {CC_MODE: 1}
+    conf_files: [configs/cc/dcqcn.conf]
   - name: hpcc
-    conf: {CC_MODE: 3}
+    conf_files: [configs/cc/hpcc.conf]
   - name: timely
-    conf: {CC_MODE: 7}
-  - name: dctcp
-    conf: {CC_MODE: 8}
-  - name: hpcc-pint
-    conf: {CC_MODE: 10}
+    conf_files: [configs/cc/timely.conf]

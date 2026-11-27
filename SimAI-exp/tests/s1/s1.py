@@ -8,25 +8,18 @@ reads fct.txt and the port counters in monitor/bw.csv. Each simulation runs unde
 with swap disabled. Prints one PASS/FAIL line per check and exits 1 if any check fails.
 """
 import collections
-import json
 import math
-import os
 import random
-import re
-import subprocess
 import sys
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-SIM = ROOT / "SimAI/bin/SimAI_simulator"
-BASE_CONF = ROOT / "SimAI-exp/configs/base.conf"
 TOPO_DIR = ROOT / "SimAI-exp/topo/s1"
-sys.path.insert(0, str(ROOT / "SimAI-exp/tools"))
-from check_topology import Topo, GPS  # noqa: E402
+sys.path.insert(0, str(ROOT / "SimAI-exp/tests"))
+import simlib  # noqa: E402
+from simlib import GPS, NIC_DELAY_NS, NV_DELAY_NS, Topo, finished  # noqa: E402
 
-BW_INTERVAL_US = 10
-MEM_CAP = "6G"
+BW_INTERVAL_US = simlib.MONITOR["BW_MON_INTERVAL"]
 results = []
 
 
@@ -35,67 +28,13 @@ def check(name, ok, detail=""):
     print(f"{'PASS' if ok else 'FAIL'} {name}" + (f"   [{detail}]" if detail else ""), flush=True)
 
 
-def idle_workload(gpus, path):
-    path.write_text(f"HYBRID_TRANSFORMER_FWD_IN_BCKWD model_parallel_NPU_group: 8 ep: 1 pp: 1 vpp: 8 ga: 1 "
-                    f"all_gpus: {gpus} checkpoints: 0 checkpoint_initiates: 0\n1\n"
-                    f"idle     -1 1  NONE   0      1       NONE 0        1      NONE   0      1 \n")
-
-
-def run(topo_path, flows, out, threads=8, cc=1, extra=None):
-    """flows: list of (src, dst, size_bytes, start_ns). Returns dict with fct rows, port bytes, meta."""
-    out.mkdir(parents=True, exist_ok=False)
-    (out / "monitor").mkdir()
-    t = Topo(topo_path)
-    idle_workload(t.gpus, out / "workload.txt")
-    lines = [f"{len(flows)}"] + [f"{s} {d} 3 100 {size} {start_ns / 1e9:.9f}" for s, d, size, start_ns in flows]
-    (out / "flow.txt").write_text("\n".join(lines) + "\n")
-    (out / "trace.txt").write_text("0\n")
-    conf = [l for l in BASE_CONF.read_text().splitlines() if not re.match(r"\S*_FILE\b", l)]
-    conf += [f"CC_MODE {cc}", "MON_START 0", "MON_END 1000000", f"BW_MON_INTERVAL {BW_INTERVAL_US}",
-             "QLEN_MON_INTERVAL 1000", "QP_MON_INTERVAL 1000", "FLOW_FILE flow.txt", "TRACE_FILE trace.txt",
-             "TRACE_OUTPUT_FILE mix.tr", "FCT_OUTPUT_FILE fct.txt"]
-    conf += [f"{k}_MON_FILE monitor/{v}.csv" for k, v in
-             (("QLEN", "qlen"), ("BW", "bw"), ("RATE", "rate"), ("CNP", "cnp"), ("PORT", "ports"), ("META", "meta"))]
-    conf += ["PFC_OUTPUT_FILE monitor/pfc.csv"] + (extra or [])
-    (out / "run.conf").write_text("\n".join(conf) + "\n")
-    cmd = ["systemd-run", "--user", "--scope", "-q", "-p", f"MemoryMax={MEM_CAP}", "-p", "MemorySwapMax=0",
-           "/usr/bin/time", "-v", str(SIM), "-t", str(threads), "-w", "workload.txt", "-n", str(topo_path),
-           "-c", "run.conf"]
-    start = time.time()
-    with open(out / "stdout.log", "w") as log:
-        rc = subprocess.run(["timeout", "-s", "KILL", "3600"] + cmd, cwd=out, stdout=log,
-                            stderr=subprocess.STDOUT, env={**os.environ, "AS_SEND_LAT": "3000"}).returncode
-    wall = time.time() - start
-    log = (out / "stdout.log").read_text()
-    rss = int(re.search(r"Maximum resident set size \(kbytes\): (\d+)", log).group(1)) if "Maximum resident" in log else 0
-    meta = {}
-    if (out / "monitor/meta.csv").exists():
-        meta = dict(l.split(",") for l in (out / "monitor/meta.csv").read_text().splitlines()[1:])
-    fct = []
-    for l in (out / "fct.txt").read_text().splitlines():
-        sip, dip, sport, dport, size, start_t, dur, standalone = l.split()
-        fct.append(dict(src=ip_to_node(sip), dst=ip_to_node(dip), sport=int(sport), size=int(size),
-                        start=int(start_t), fct=int(dur), standalone=int(standalone)))
-    port_bytes = collections.defaultdict(float)
-    with open(out / "monitor/bw.csv") as f:
-        next(f)
-        for l in f:
-            _, node, port, g = l.split(",")
-            port_bytes[(int(node), int(port))] += float(g) * 1e9 / 8 * BW_INTERVAL_US * 1e-6
-    ports = {}
-    for l in (out / "monitor/ports.csv").read_text().splitlines()[1:]:
-        node, port, peer, peer_port, rate, delay, kind = l.split(",")
-        ports[(int(node), int(port))] = (int(peer), kind)
-    return dict(rc=rc, wall=wall, rss_kb=rss, meta=meta, fct=fct, port_bytes=port_bytes, ports=ports, log=log)
-
-
-def ip_to_node(hexip):
-    ip = int(hexip, 16) - 0x0b000001
-    return (ip >> 16) * 256 + ((ip >> 8) & 0xff)
-
-
-def finished(r, n):
-    return r["rc"] == 0 and r["meta"].get("status") == "finished" and len(r["fct"]) == n
+def run(topo_path, flows, out, threads=8, cc="dcqcn"):
+    """flows: list of (src, dst, size_bytes, start_ns). Adds port byte counters and port kinds to simlib.run."""
+    r = simlib.run(topo_path, flows, out, threads=threads, cc=cc)
+    have = (out / "monitor/ports.csv").exists()
+    r["port_bytes"] = simlib.port_bytes(out, BW_INTERVAL_US) if have else {}
+    r["ports"] = {k: (peer, kind) for k, (peer, _, kind) in simlib.ports(out).items()} if have else {}
+    return r
 
 
 def pick_pairs(t):
@@ -159,7 +98,7 @@ def test_topology(path, out):
         by = {f["size"]: f for f in r["fct"]}
         hops = 2 if c in ("same server", "same leaf") else 4
         rtt1 = by[1]["fct"]
-        prop = 2 * hops * (25 if c == "same server" else 500)
+        prop = 2 * hops * (NV_DELAY_NS if c == "same server" else NIC_DELAY_NS)
         # a 1-byte packet and its ACK are under 100 bytes: at most 4 ns per link traversal at 200 Gbps
         check(f"{name} B1 {c}: 1-byte FCT {rtt1} ns, propagation {prop} ns, serialization {rtt1 - prop} ns",
               0 <= rtt1 - prop <= 4 * 2 * hops)

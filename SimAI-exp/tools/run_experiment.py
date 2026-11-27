@@ -51,8 +51,9 @@ SOURCE_DIRS = [ROOT / "SimAI/astra-sim-alibabacloud/astra-sim/network_frontend/n
 MIN_FREE_BYTES = 5 * 1024 ** 3
 EXP_ID = re.compile(r"(p0|rc1|rc2|rc3|je)-[a-z0-9][a-z0-9_-]*")
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
-SPEC_KEYS = {"id", "topology", "workload", "conf_template", "threads", "timeout_s", "repeats", "env", "conf", "cases"}
-CASE_KEYS = {"name", "topology", "workload", "threads", "timeout_s", "env", "conf"}
+SPEC_KEYS = {"id", "topology", "workload", "conf_template", "conf_files", "threads", "timeout_s", "repeats", "env", "conf",
+             "cases"}
+CASE_KEYS = {"name", "topology", "workload", "conf_files", "threads", "timeout_s", "env", "conf"}
 # The runner owns these keys so that every run has the same file layout.
 OUTPUT_KEYS = {
     "FLOW_FILE": "flow.txt",
@@ -122,6 +123,16 @@ def resolve_input(value, what):
     if not path.is_file():
         die(f"{what} not found: {path}")
     return path
+
+
+def read_conf_file(path):
+    """KEY value lines of a conf file such as configs/cc/hpcc.conf; blank lines and # comments are skipped."""
+    values = {}
+    for line in path.read_text().splitlines():
+        words = line.split("#", 1)[0].split()
+        if words:
+            values[words[0]] = " ".join(words[1:])
+    return values
 
 
 def parse_repeats(text):
@@ -198,10 +209,14 @@ def batch_conflicts(batch, runs, exp_id, spec, tag, simulator, replaced):
             conflicts.append(f"{where}: was run with a different simulator (binary or ns-3 libraries)")
         if shared(old.get("spec", {})) != shared(spec):
             conflicts.append(f"{where}: was run with different settings in spec.yaml")
+        if old.get("conf_template_sha256") != runs[0].conf_template_sha:
+            conflicts.append(f"{where}: was run with a different conf template")
         for r in runs:
             same_case = old.get("case") == r.case["name"]
             if same_case and old.get("case_settings") != r.case:
                 conflicts.append(f"{where}: case {r.case['name']} has different settings now")
+            if same_case and old.get("conf_inputs_sha256") != r.conf_inputs:
+                conflicts.append(f"{where}: the conf template or conf_files of case {r.case['name']} changed")
             for key, value in (("topology", r.topology), ("workload", r.workload)):
                 overridden = key in old.get("case_settings", {}) or key in r.case
                 if (same_case or not overridden) and old.get(f"{key}_sha256") != sha256(value):
@@ -237,11 +252,23 @@ class Run:
         self.repos = repos
         self.args = args
         # Everything that can be wrong with the inputs fails here, before any directory is touched.
-        conf = {**spec.get("conf", {}), **case.get("conf", {})}
+        # Later sources win: template < conf_files (spec's, then the case's) < spec conf < case conf.
+        files = []
+        for where in (spec, case):
+            listed = where.get("conf_files", [])
+            if not (isinstance(listed, list) and all(isinstance(f, str) for f in listed)):
+                die(f"conf_files must be a list of paths, not {listed}")
+            files += [resolve_input(f, "conf_files") for f in listed]
+        conf = {}
+        for path in files:
+            conf.update(read_conf_file(path))
+        conf.update({**spec.get("conf", {}), **case.get("conf", {})})
         if "SEED" in conf:
             die("SEED is set by the runner from the repeat number (sN runs with SEED N)")
         conf["SEED"] = repeat
         template = resolve_input(spec.get("conf_template", ""), "conf_template")
+        self.conf_template_sha = sha256(template)
+        self.conf_inputs = {str(f): sha256(f) for f in [template] + files}
         self.conf_text = render_conf(template, conf, self.raw)
         if "ENABLE_MONITOR 1" in self.conf_text and "MON_END" not in self.conf_text:
             die("MON_END must be set when the monitors are enabled")
@@ -272,7 +299,9 @@ class Run:
             "command": self.command, "env": self.env, "cwd": str(self.raw), "timeout_s": self.timeout,
             "allow_dirty": self.args.allow_dirty, "repos": self.repos,
             "simulator_sha256": simulator_sha256(self.simulator), "topology_sha256": sha256(self.topology),
-            "workload_sha256": sha256(self.workload), "spec": spec, "case_settings": self.case,
+            "workload_sha256": sha256(self.workload), "conf_template_sha256": self.conf_template_sha,
+            "conf_inputs_sha256": self.conf_inputs,
+            "spec": spec, "case_settings": self.case,
         }
         write_json(self.dir / "manifest.json", self.manifest)
 

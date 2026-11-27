@@ -31,6 +31,10 @@
 | FIX-012 | 交换机里只写不读的数组占用大量内存 | 网络层 | ns-3 / `switch-node`、`nvswitch-node` | 已修复 | ns-3 `cf4a87e` | 2026-11-02 |
 | FIX-013 | 链路误码模型共用随机序列 | 前端 | SimAI / `common.h` | 已修复 | SimAI `cb562c0` | 2026-11-03 |
 | FIX-014 | 新增：按 `FLOW_FILE` 注入点对点流 | 前端 | SimAI / `common.h`、`entry.h`、`AstraSimNetwork.cc` | 已完成 | SimAI `cb562c0` | 2026-11-03 |
+| FIX-015 | PFC 动态阈值按 NVLink 速率而不是网卡速率调整 | 前端 | SimAI / `common.h` | 已修复 | 待提交 | 2026-11-25 |
+| FIX-016 | 编译方式由 debug 改为 release（保留断言） | 编译 | SimAI / `build.sh` ×2；根仓库 `test_runner.py` | 已完成 | 待提交 | 2026-11-25 |
+| FIX-017 | 新增：交换机缓存按端口总速率折算（`BUFFER_MB_PER_TBPS`） | 前端 | SimAI / `common.h` | 已完成 | 待提交 | 2026-11-25 |
+| FIX-018 | 包的串行化时间和发包间隔向下取整到整纳秒，发送比标称速率快 | 网络层 | ns-3 / `data-rate`、`qbb-net-device`、`rdma-hw`、`rdma-queue-pair.h` | 已修复 | 待提交 | 2026-11-26 |
 
 ## 条目模板
 
@@ -1122,6 +1126,303 @@ int sim_finish() {
 
 ---
 
+## FIX-015 PFC 动态阈值按 NVLink 速率而不是网卡速率调整
+
+> 状态：已修复 ｜ 仓库与提交：SimAI（待提交） ｜ 日期：2026-11-25 ｜ 验证：见本条第 5 节
+
+### 1. 标题
+
+`get_nic_rate()` 取第一台主机的第一条链路作为“网卡速率”，而所有拓扑中这条链路都是 NVLink（2880G）。交换机上比网卡快的端口本应获得更大的 PFC 动态阈值，因此从未生效。
+
+### 2. 出错位置
+
+SimAI 前端 `astra-sim-alibabacloud/astra-sim/network_frontend/ns3/common.h`：`get_nic_rate()`，以及 `SetupNetwork` 中给交换机、NVSwitch 设置 `pfc_a_shift` 的两个循环。
+
+### 3. 出错原因
+
+HPCC 原版的拓扑中主机只有一条链路（网卡），`GetDevice(1)` 就是网卡。SimAI 给每块 GPU 加了一条到 NVSwitch 的 NVLink，拓扑文件里这条链路排在网卡链路前面，于是 `GetDevice(1)` 变成 NVLink。另外函数在没有主机时没有返回值（未定义行为）。
+
+### 4. 出错后果
+
+推导（代码分析，已核对全部 11 个拓扑文件中主机 0 的第一条链路都是 2880G 的 NVLink）：
+
+- 网卡与交换机端口同速的拓扑（T-P0、T-RO51、T-RO25、T-ToR，全 400G）：没有比网卡快的交换机端口，**结果不受影响**。
+- T-HPN（网卡 2 × 200G，ASW 上行 400G）：400G 端口的 `pfc_a_shift` 应为 2（阈值为空闲缓存的 1/4），实为 3（1/8），上行端口更早触发 PFC。
+- NVSwitch 端口：一直按 2880G 与 2880G 比较，阈值不调整；这恰好是正确的（NVSwitch 的“主机链路”就是 NVLink）。
+
+### 5. 修改方案
+
+- 新函数 `get_host_link_rate(n, peer_type)`：遍历所有主机连到指定类型节点（1：交换机，2：NVSwitch）的链路，返回其速率；不同主机速率不一致时报错退出。
+- `nic_rate` 取主机到交换机的链路速率，交换机端口与它比较；新增 `nvlink_rate`（主机到 NVSwitch 的链路速率），NVSwitch 端口与它比较。没有主机连到交换机时报错退出。
+- 验证（2026-11-25，release 编译）：
+
+| 项目 | 结果 |
+| --- | --- |
+| `determinism.py`，P0 拓扑，5 种 CC × 1/8 线程 | 与修改前（FIX-014，debug）的参考哈希全部相同 |
+| T-RO51_128g 置换流量、15 打 1 Incast，DCQCN/HPCC × 1/8 线程 | 8 组输出哈希与修改前相同 |
+| 临时埋点打印每个交换机端口的 `pfc_a_shift`（T-HPN_128g、T-RO51_128g、T-ToR_128g） | T-HPN：200G 端口 3、400G 端口 2；T-RO51、T-ToR：全部为 3。埋点已删除，从源码重新编译 |
+| 拓扑文件路径错误（读到空网络） | 报错 `no host is connected to a switch` 并退出（原代码是未定义行为） |
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码
+uint64_t get_nic_rate(NodeContainer &n) {
+  for (uint32_t i = 0; i < n.GetN(); i++)
+    if (n.Get(i)->GetNodeType() == 0)
+      return DynamicCast<QbbNetDevice>(n.Get(i)->GetDevice(1))->GetDataRate().GetBitRate();
+}
+nic_rate = get_nic_rate(n);
+// 交换机与 NVSwitch 两个循环都是
+while (rate > nic_rate && sw->m_mmu->pfc_a_shift[j] > 0) { ... }
+```
+
+```cpp
+// 修复后
+uint64_t get_host_link_rate(NodeContainer &n, uint32_t peer_type) {
+  uint64_t rate = 0;
+  for (/* 每台主机 */)
+    for (auto &it : nbr2if[n.Get(i)]) {
+      if (it.first->GetNodeType() != peer_type) continue;
+      if (rate != 0 && it.second.bw != rate) { /* 报错退出 */ }
+      rate = it.second.bw;
+    }
+  return rate;
+}
+nic_rate = get_host_link_rate(n, 1);
+nvlink_rate = get_host_link_rate(n, 2);
+if (nic_rate == 0) { /* 报错退出 */ }
+// 交换机循环：while (rate > nic_rate && ...)
+// NVSwitch 循环：while (rate > nvlink_rate && ...)
+```
+
+---
+
+## FIX-016 编译方式由 debug 改为 release（保留断言）
+
+> 状态：已完成 ｜ 仓库与提交：SimAI（待提交） ｜ 日期：2026-11-25 ｜ 验证：见本条第 5 节
+
+### 1. 标题
+
+ns-3 用 debug 方式编译（`-O0`），仿真速度慢，S2 之后的多 SEED、大规模实验耗时过长。
+
+### 2. 出错位置
+
+SimAI `astra-sim-alibabacloud/build/astra_ns3/build.sh`（`./ns3 configure -d debug --enable-mtp`）和 `scripts/build.sh`（`bin/SimAI_simulator` 指向 `ns3.36.1-AstraSimNetwork-debug`）。
+
+### 3. 出错原因
+
+上游 SimAI 在 `356c990` 中把 `optimized`（`-g -O2`，带 `-march=native`）改回 debug，提交说明没有写原因。不是缺陷，是性能问题。
+
+### 4. 出错后果
+
+实测：debug 编译比 release 慢 5–6 倍（第 5 节）。不影响结果正确性。
+
+### 5. 修改方案
+
+- 改为 `./ns3 configure -d release --enable-asserts --enable-mtp`：`-O3`；**保留 `NS_ASSERT`**（配置错误，例如 ECN 阈值表缺少某个速率，仍会报错退出）；不用 `optimized`，避免 `-march=native` 使结果依赖机器。
+- release 的程序和库不带后缀（`ns3.36.1-AstraSimNetwork`、`libns3.36.1-*.so`），`scripts/build.sh` 的软链随之修改；运行器回归测试中写死的 `-debug` 库名改为通配。
+- 切换后模拟器指纹改变，之前的实验批次不能再追加运行（S2 之前没有需要追加的批次）。
+- 验证（同一份源码，FIX-014 版本，debug 与 release 两个二进制并存于同一编译目录）：
+
+| 测试 | debug | release | 结果 |
+| --- | --- | --- | --- |
+| `determinism.py`，P0 拓扑，5 种 CC × 1/8 线程 | 162.7 s | 26.5 s | 10 次运行的内容哈希与 debug 参考逐一相同 |
+| T-RO51_128g 置换流量（128 条 × 32 MiB），DCQCN，1 线程 / 8 线程 | 22.0 s / 6.9 s | 3.7 s / 1.3 s | 输出哈希相同 |
+| 同上，HPCC | 24.0 s / 8.5 s | 4.5 s / 2.3 s | 输出哈希相同 |
+| T-RO51_128g 15 打 1 Incast（每条 8 MiB），DCQCN / HPCC，1 / 8 线程 | 2.3–2.4 s | 0.5–0.6 s | 输出哈希相同 |
+| 峰值内存（T-RO51_128g） | 148 MB | 136 MB | |
+
+### 6. 原代码与修复后的代码
+
+```bash
+# 原代码（astra_ns3/build.sh）
+./ns3 configure -d debug --enable-mtp
+# 原代码（scripts/build.sh）
+SOURCE_NS3_BIN_DIR=.../build/scratch/ns3.36.1-AstraSimNetwork-debug
+```
+
+```bash
+# 修复后
+./ns3 configure -d release --enable-asserts --enable-mtp
+SOURCE_NS3_BIN_DIR=.../build/scratch/ns3.36.1-AstraSimNetwork
+```
+
+---
+
+## FIX-017 新增：交换机缓存按端口总速率折算（`BUFFER_MB_PER_TBPS`）
+
+> 状态：已完成 ｜ 仓库与提交：SimAI（待提交） ｜ 日期：2026-11-25 ｜ 验证：见本条第 5 节
+
+### 1. 标题
+
+`BUFFER_SIZE` 对所有交换机取同一个值，无法表示“端口多、速率高的交换机缓存更大”。
+
+### 2. 出错位置
+
+SimAI 前端 `common.h`：`ReadConf`（`BUFFER_SIZE`）、`SetupNetwork` 中交换机的 `ConfigBufferSize`。
+
+### 3. 出错原因
+
+HPCC 原版拓扑中所有交换机相同，一个全局值够用。本项目的拓扑里交换机端口数从 8 到 128 不等（例如 T-RO51_512g 的 ASW 有 128 个 400G 端口，PSW 只有 8 个），真实网络中缓存大致随交换芯片容量增长。
+
+### 4. 出错后果
+
+建模偏差（不是缺陷）：PFC 动态阈值 = 空闲缓存 × α，全网统一 32 MB 时，大交换机的缓存偏小、小交换机的缓存偏大，PFC 触发时机与真实网络不符。
+
+### 5. 修改方案
+
+- 新增配置项 `BUFFER_MB_PER_TBPS`（默认 0）：大于 0 时，每台交换机的缓存 = 端口速率之和（Tbps）× 该值（MB）；为 0 时仍用 `BUFFER_SIZE`，行为与修改前完全相同。NVSwitch 不变，仍用 `BUFFER_SIZE`。
+- 缓存超过 MMU 的 32 位计数范围（约 4 GB）时报错退出。
+- 取值（2026-11-27 定稿）：3.125 MB/Tbps，即 NVIDIA Spectrum-4（SN5600，51.2 Tbps）的 160 MB 共享缓存，相当于每个 400G 端口 1.25 MB。见 [s2-network.md](s2-network.md) 第 4.3 节。
+- 验证（2026-11-25，临时埋点打印每台交换机的缓存，然后删除埋点）：
+
+| 拓扑 | 不设置 | `BUFFER_MB_PER_TBPS 3.125` |
+| --- | --- | --- |
+| T-RO51_128g、T-ToR_128g | 全部 32 MB | 32 口 ASW/ToR 40 MB，8 口 PSW 10 MB |
+| T-HPN_128g | 全部 32 MB | ASW（16×200G + 8×400G）20 MB，PSW（16×400G）20 MB |
+| P0 拓扑 `determinism.py`（不设置） | 与修改前参考哈希全部相同 | — |
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码
+sw->m_mmu->ConfigBufferSize(buffer_size * 1024 * 1024);
+```
+
+```cpp
+// 修复后
+uint64_t switch_buffer = (uint64_t)buffer_size * 1024 * 1024;
+if (buffer_mb_per_tbps > 0) {
+  double tbps = 0;
+  for (uint32_t j = 1; j < sw->GetNDevices(); j++)
+    tbps += DynamicCast<QbbNetDevice>(sw->GetDevice(j))->GetDataRate().GetBitRate() / 1e12;
+  switch_buffer = (uint64_t)(tbps * buffer_mb_per_tbps * 1024 * 1024);
+}
+if (switch_buffer > UINT32_MAX) { /* 报错退出 */ }
+sw->m_mmu->ConfigBufferSize(switch_buffer);
+```
+
+---
+
+## FIX-018 包的串行化时间和发包间隔向下取整到整纳秒，发送比标称速率快
+
+> 状态：已修复 ｜ 仓库与提交：ns-3（待提交） ｜ 日期：2026-11-26 ｜ 验证：见本条第 5 节
+
+### 1. 标题
+
+ns-3 按整纳秒计时，每个包的串行化时间和网卡按速率发包的间隔都被向下取整，链路和发送端实际都比标称速率快。
+
+### 2. 出错位置
+
+- ns-3 `network/utils/data-rate.cc` `DataRate::CalculateBytesTxTime`：`Seconds (bytes * 8) / m_bps`。
+- 调用处：`point-to-point/model/qbb-net-device.cc` `TransmitStart`、`SwitchAsHostTransmitStart`（链路串行化，主机网卡、交换机、NVSwitch 端口都走这里）；`rdma-hw.cc` `UpdateNextAvail`（QP 发包间隔）、`ChangeRate`（改速率时平移下一次可发送的时间）。
+
+### 3. 出错原因
+
+`Time` 内部是整数纳秒，`Time / 速率` 的结果截掉小数部分。一个 4148 字节的包（4096 字节负载加包头）在 400G 上应为 82.96 ns，算成 82 ns；在 NVLink 2880G 上应为 11.52 ns，算成 11 ns。每个包都截断，误差不会抵消。
+
+### 4. 出错后果
+
+- 实测（2026-11-25，S1 回归 B2，包长 4096，单流 64 MiB）：400G 单流有效吞吐 399.5 Gbps（应约 395 Gbps），快 1.2%；NVLink 2978.7 Gbps，超过链路速率；200G 快 0.6%。B2 共 28 项不通过。
+- 发包间隔同样截断，拥塞控制设定的速率低于实际发送速率：DCQCN 2 对 1 Incast 中约低 0.3%；速率越高、包越小，偏差越大（64 字节的包在 400G 上快 21.9%）。
+- 包长 9000 时只快 0.02%，所以 S1（当时包长 9000）没有发现，包长改为 4096 后才暴露。2026-11-26 之前的所有仿真结果都受影响，偏差大小随包长和速率而定。
+
+### 5. 修改方案
+
+- 用户决定（2026-11-26）：累积不足 1 ns 的部分，使长期速率精确。不改为四舍五入（仍有偏差），也不把 ns-3 时间精度改成皮秒（所有输出的时间单位都要变）。
+- `DataRate` 新增 `CalculateBytesTxFs (bytes)`：传输时间，单位飞秒，向下取整，用 128 位整数计算以免溢出。原有的 `CalculateBytesTxTime` 不变，其他调用者不受影响。
+- 端口和 QP 记录精确到飞秒的“真实时间”，事件仍排在整纳秒上（真实时间向下取整）：
+  - `QbbNetDevice::ExactTxTime`：真实开始时刻 = max（当前时刻，本端口上一个包的真实结束时刻，该包所属 QP 的真实可发时刻）；真实结束时刻 = 开始时刻 + `CalculateBytesTxFs`；返回到“结束时刻向下取整”的整纳秒时长，作为 `txTime`。
+  - QP 的发包间隔从同一个真实开始时刻算起（端口把开始时刻写到 `qp->m_txStartFs`）：真实可发时刻 = 开始时刻 + 帧间隔 + 速率下的传输时间。`m_nextAvail` 取它的整纳秒部分，余下的飞秒存进 `m_txRemFs`。
+  - `ChangeRate`：按飞秒精确平移真实可发时刻（原来两项各自截断再相减）。结果早于 0 时取 0，与负值等价：所有使用处都把不晚于当前时刻的值当作“现在可发”。
+- 为什么端口和 QP 要共用开始时刻：第一版让两者各自累积余数，两边取整的相位会错开。速率相同时每个包要等两者中较大的那个，NVLink 单流因此慢了 2.4%（S1 回归 10 项 B2 不通过，FCT/理想值 1.0238）。改为共用开始时刻后，QP 按线速发送时与端口完全同步。
+- 影响：所有仿真结果都会变（时序变化），确定性参考需重新生成。时间仍是整纳秒，输出格式不变。飞秒用 int64 存，能表示的仿真时间上限为 9223 秒。`point-to-point-net-device.cc` 中的同类调用 SimAI 不使用，未改。
+- 验证（2026-11-26，release 编译；临时脚本在本次会话的临时目录，不进仓库）：
+
+| 检查 | 结果 |
+| --- | --- |
+| 算术单元测试（链接新编译的 `libns3-network`，按 `ExactTxTime` 的方式连续排包）：8 种速率（1G–1.6T，含 123456789012 bps 等非整数倍速率）× 5 种包长序列，各 10⁶ 个包 | 40/40 通过：总时间与精确值相差都小于 1 ns，每个包都是精确值向下或向上取整；旧函数在 400G、4148 字节时快 1.157%，2880G 快 4.53% |
+| 发包间隔：T-RO51_128g，DCQCN，2 对 1 Incast（各 64 MiB），在 QP 速率不变的区间内比较发送端网卡实测字节数与“速率 × 时间” | 实测 / 设定 = 0.99995、0.99951（若仍逐包截断，应为 1.00318、1.00352） |
+| 单流线速：T-RO51_128g，64 MiB，NVLink 和网卡各一条，三种 CC | 有效吞吐 / 理想值：DCQCN 0.9994、0.9970；TIMELY 0.9975、0.9951；HPCC 0.9894、0.9369（HPCC 按设计把利用率控制在 η = 95%） |
+| 确定性：P0 拓扑，DCQCN/TIMELY/HPCC，1 线程与 8 线程 | 三种 CC 结果完全相同。结束时间与修复前相比：DCQCN 1955288 → 1970554 ns，TIMELY 1963803 → 1966404 ns，HPCC 2423954 → 2488435 ns（链路不再超速，结束时间变长）。新参考哈希：dcqcn `5f1eaf94ad9ecb6f`、timely `dde6c7d61949d80d`、hpcc `90c825235f280345` |
+| S1 回归（定稿配置：包长 4096、链路 1 µs、缓存 3.125 MB/Tbps） | 221/221 通过；B2 的 FCT/理想值：NVLink 0.9999，400G、200G 0.9999（修复前 NVLink、400G 共 28 项不通过） |
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码：qbb-net-device.cc（TransmitStart、SwitchAsHostTransmitStart 各一处）
+Time txTime = m_bps.CalculateBytesTxTime(p->GetSize());
+
+// 原代码：rdma-hw.cc
+void RdmaHw::UpdateNextAvail(Ptr<RdmaQueuePair> qp, Time interframeGap, uint32_t pkt_size){
+	Time sendingTime;
+	if (m_rateBound)
+		sendingTime = interframeGap + qp->m_rate.CalculateBytesTxTime(pkt_size);
+	else
+		sendingTime = interframeGap + qp->m_max_rate.CalculateBytesTxTime(pkt_size);
+	qp->m_nextAvail = Simulator::Now() + sendingTime;
+}
+void RdmaHw::ChangeRate(Ptr<RdmaQueuePair> qp, DataRate new_rate){
+	Time sendingTime = qp->m_rate.CalculateBytesTxTime(qp->lastPktSize);
+	Time new_sendintTime = new_rate.CalculateBytesTxTime(qp->lastPktSize);
+	qp->m_nextAvail = qp->m_nextAvail + new_sendintTime - sendingTime;
+	...
+}
+```
+
+```cpp
+// 修复后：data-rate.cc（新增）
+uint64_t DataRate::CalculateBytesTxFs (uint32_t bytes) const
+{
+  unsigned __int128 fs = (unsigned __int128) bytes * 8 * 1000000000000000ULL / m_bps;
+  NS_ASSERT (fs <= UINT64_MAX);
+  return (uint64_t) fs;
+}
+
+// 修复后：qbb-net-device.h 新增 m_txFreeFs、m_txStartFs、m_txNotBeforeFs、ExactTxTime；qbb-net-device.cc
+Time QbbNetDevice::ExactTxTime(Ptr<Packet> p)
+{
+	NS_ASSERT(Time::GetResolution() == Time::NS);
+	int64_t now = Simulator::Now().GetNanoSeconds() * 1000000;
+	m_txStartFs = std::max(now, std::max(m_txFreeFs, m_txNotBeforeFs));
+	m_txNotBeforeFs = 0;
+	int64_t end = m_txStartFs + (int64_t)m_bps.CalculateBytesTxFs(p->GetSize());
+	m_txFreeFs = end + m_tInterframeGap.GetNanoSeconds() * 1000000;
+	return NanoSeconds(end / 1000000) - Simulator::Now();
+}
+// TransmitStart、SwitchAsHostTransmitStart：
+Time txTime = ExactTxTime(p); // FIX-018
+// DequeueAndTransmit、SwitchAsHostSend 中 QP 的包：
+m_txNotBeforeFs = lastQp->m_nextAvail.GetNanoSeconds() * 1000000 + lastQp->m_txRemFs; // FIX-018
+TransmitStart(p);   // 或 SwitchAsHostTransmitStart(p)
+lastQp->m_txStartFs = m_txStartFs; // FIX-018
+m_rdmaPktSent(lastQp, p, m_tInterframeGap);
+
+// 修复后：rdma-queue-pair.h 新增 int64_t m_txStartFs、uint32_t m_txRemFs；rdma-hw.cc
+void RdmaHw::UpdateNextAvail(Ptr<RdmaQueuePair> qp, Time interframeGap, uint32_t pkt_size){
+	uint64_t gap;
+	if (m_rateBound)
+		gap = qp->m_rate.CalculateBytesTxFs(pkt_size);
+	else
+		gap = qp->m_max_rate.CalculateBytesTxFs(pkt_size);
+	int64_t end = qp->m_txStartFs + interframeGap.GetNanoSeconds() * 1000000 + (int64_t)gap;
+	qp->m_txRemFs = end % 1000000;
+	qp->m_nextAvail = NanoSeconds(end / 1000000);
+}
+void RdmaHw::ChangeRate(Ptr<RdmaQueuePair> qp, DataRate new_rate){
+	int64_t end = qp->m_nextAvail.GetNanoSeconds() * 1000000 + qp->m_txRemFs
+		+ (int64_t)new_rate.CalculateBytesTxFs(qp->lastPktSize) - (int64_t)qp->m_rate.CalculateBytesTxFs(qp->lastPktSize);
+	if (end < 0)
+		end = 0;
+	qp->m_txRemFs = end % 1000000;
+	qp->m_nextAvail = NanoSeconds(end / 1000000);
+	...
+}
+```
+
+---
+
 ## 待处理问题
 
 已发现、尚未修复的问题。修复时按模板转为正式的 `FIX-NNN` 条目。
@@ -1132,6 +1433,5 @@ int sim_finish() {
 | 丢包后没有超时重传，流会永远卡住 | ns-3 `rdma-hw.cc`：只有收到乱序包时发 NACK 的 go-back-N，没有任何重传定时器 | 实测（FIX-013 之后，P0 拓扑，DCQCN）：`ERROR_RATE_PER_LINK 1e-4` 时运行卡住，只完成 3,742/7,680 条流；1e-5 时 SEED 1、3 跑完，SEED 2 卡住。推导：丢掉一条流的最后一个数据包，或丢掉 ACK/NACK 后，发送端再也收不到触发重传的信号 | 本项目在无损 RoCE（PFC）下实验，误码率一律为 0，不受影响。要做丢包实验，先按网卡的重传超时（RoCE 的 local ACK timeout）加超时重传，并登记为新条目 |
 | 每条流的 sport 递增（`portNumber[src][dst]++`） | `entry.h` `SendFlow` | 建模偏差（不算 bug）：与 NCCL 持久 QP 的行为不符，问题二（ECMP 冲突逐轮重复）无法如实复现 | P0 实现“每连接固定 sport”模式 |
 | 数据流的 PG 写死为 3；交换机队列 1–7 只有轮询 | `entry.h` `SendFlow`、`broadcom-egress-queue.cc` | 内容三的网卡侧调度不受影响；“3 级队列”和“静态双优先级”基线做不了 | 随 FlowAttr 通道一起实现 |
-| `nic_rate` 取到第一条链路，通常是 NVLink；没有主机时无返回值 | `common.h` `get_nic_rate()` | 推导：只影响端口比网卡快时的 PFC 动态阈值，全 400G 拓扑无影响；NVSwitch 端口阈值也未按预期调整 | 随基线修复 |
 | NVLS 配跨服务器的 GPU 组时一条流都不发 | SimCCL / 前端 | 实测：`AS_NVLS_ENABLE=1`、16 GPU 组（2 台服务器）；现在返回 2 而不是假成功。8 GPU 组正常 | 用到时再查；实验不要这样配置 |
 | `SimAI.log` 写到 `/etc/astra-sim/`，目录不存在时日志被禁用 | `MockNcclLog.h` `LOG_PATH` | 只丢调试日志，不影响结果 | 需要调试日志时再改 |

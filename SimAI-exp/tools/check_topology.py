@@ -14,7 +14,10 @@ import sys
 from pathlib import Path
 
 GPS = 8
-NIC_DELAY_NS, NV_DELAY_NS = 500, 25
+# NIC and switch links take the delay that topo/s1/gen.sh passes to the generator; NVLink keeps the generator default.
+NIC_DELAY_NS = round(float(re.search(r"^LINK_LATENCY=([\d.]+)ms$", (Path(__file__).resolve().parents[1] / "topo/s1/gen.sh")
+                                     .read_text(), re.M)[1]) * 1e6)
+NV_DELAY_NS = 25
 DESIGNS = {
     # nic ports per GPU, NIC Gbps, rail-optimized, servers per leaf, ECMP paths (class -> paths)
     "T-RO51": dict(ports=1, nic=400, rail=True),

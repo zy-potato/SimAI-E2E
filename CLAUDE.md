@@ -35,7 +35,7 @@
 ## 常用命令
 
 ```bash
-# 编译（约 5 分钟；debug + MTP）
+# 编译（约 6 分钟；release -O3 + 断言 + MTP，FIX-016）
 cd SimAI && systemd-run --user --scope -q -p MemoryMax=7G -p MemorySwapMax=0 ./scripts/build.sh -c ns3
 
 # 跑实验（目录自动建在 SimAI-runs/<YYYYMM>/<MMDD>-<exp-id>/<case>/s<N>/；三层仓库不干净时拒绝运行）
@@ -43,9 +43,13 @@ python3 SimAI-exp/tools/run_experiment.py <exp-id> [--repeats 5] [--only a,b] [-
 python3 SimAI-runs/analysis/monitor.py <运行目录>
 
 # 测试
-python3 SimAI-exp/tests/runner/test_runner.py                       # 运行器回归，126 项，约 3 分钟
-python3 SimAI-exp/tests/regress/determinism.py <输出目录> --save ref.txt     # 改 SimAI 前：存参考
-python3 SimAI-exp/tests/regress/determinism.py <输出目录> --compare ref.txt  # 改 SimAI 后：确认结果不变
+python3 SimAI-exp/tests/runner/test_runner.py                       # 运行器回归，137 项，约 3 分钟
+python3 SimAI-exp/tests/regress/determinism.py <输出目录> --compare SimAI-exp/tests/regress/determinism-ref.txt  # 改 SimAI 后确认结果不变（约 30 秒）
+python3 SimAI-exp/tests/regress/determinism.py <输出目录> --save ref.txt     # 有意改变结果、或改了 base.conf / configs/cc 后：存新参考
+python3 SimAI-exp/tests/s2/net.py <输出目录>        # 网络层 N2–N4（PFC、ECN、ECMP），约 1 分钟
+python3 SimAI-exp/tests/s2/cc.py <输出目录>         # 三种基线 C1–C4，约 30 秒
+python3 SimAI-exp/tests/s2/stress.py <输出目录>     # 512 GPU 压力 R1 与 1/8 线程 R2，约 20 分钟
+python3 SimAI-exp/tests/s2/upstream_diff.py <HPCC 原版文件目录>   # CC 实现与 HPCC 原版逐函数比较
 python3 SimAI-exp/tools/check_topology.py SimAI-exp/topo/s1/T-*      # 拓扑静态检查
 python3 SimAI-exp/tests/s1/s1.py <输出目录> [拓扑的绝对路径...]       # 拓扑仿真检查，全部约 30 分钟
 ```
@@ -77,7 +81,9 @@ python3 SimAI-exp/tests/s1/s1.py <输出目录> [拓扑的绝对路径...]      
 - `FLOW_FILE` 可注入点对点流（FIX-014），格式 `src dst pg dport size_bytes start_s`，可与集合通信负载同时运行。
 - 误码率一律为 0：丢包后没有超时重传，流会卡住（待处理问题）。
 - 监控事件会改变仿真轨迹（不改变分布），对照组的监控设置必须相同。
-- 当前是 debug 编译；拓扑解析只认 A100/A800/H100/H800。
+- 编译方式为 release 加断言（FIX-016，比 debug 快 5–6 倍，输出相同）；拓扑解析只认 A100/A800/H100/H800。
+- 环境参数在 `configs/base.conf`（包长 4096、缓存 3.125 MB/Tbps）和 `topo/s1/gen.sh`（链路 1 µs）；基线参数在 `configs/cc/<cc>.conf`（200G 网卡另加 `<cc>-nic200g.conf`），spec 用 `conf_files` 引用。
+- 包的串行化时间和发包间隔按飞秒精确累积（FIX-018）；新增按包计时的代码要走 `QbbNetDevice::ExactTxTime` / `DataRate::CalculateBytesTxFs`，网卡端口和 QP 必须共用同一个精确开始时刻。
 - `model_parallel_NPU_group: 8` 在 8 卡服务器上只走 NVLink，不经过网卡；跨机测试要 16 以上。
 
 ## 会话结束前

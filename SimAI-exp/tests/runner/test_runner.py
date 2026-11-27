@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for SimAI-exp/tools/run_experiment.py (126 checks, about 3 minutes).
+"""Regression tests for SimAI-exp/tools/run_experiment.py (137 checks, about 3 minutes).
 
     python3 SimAI-exp/tests/runner/test_runner.py
 
@@ -95,6 +95,37 @@ r = e.run("--only", "dcqcn", "--repeats", "2-2")
 check("adding s2 to a case with same settings works", r.returncode == 0 and e.b("202611/1102-p0-x/dcqcn/s2").is_dir(), r.stderr)
 r = e.run("--only", "dctcp", "--dry-run")
 check("dry run of allowed add ok", r.returncode == 0 and "new" in r.stdout, r.stderr)
+
+# ---- conf_files: per-CC parameter files between the template and the spec conf
+e = Env("p0-y")
+(e.d/"cc.conf").write_text("# shared parameters\nRATE_AI 80Mb/s  # vendor value\nKMIN_MAP 2 1 2 3 4\n\nU_TARGET 0.95\n")
+(e.d/"hp.conf").write_text("RATE_AI 200Mb/s\n")
+e.spec["conf_files"] = [str(e.d/"cc.conf")]; e.spec["conf"] = {"U_TARGET": 0.9}
+e.spec["cases"][1]["conf_files"] = [str(e.d/"hp.conf")]
+r = e.run()
+c1 = e.b("202611/1102-p0-y/dcqcn/s1/run.conf").read_text(); c3 = e.b("202611/1102-p0-y/hpcc/s1/run.conf").read_text()
+check("conf_files values reach run.conf", r.returncode == 0 and "RATE_AI 80Mb/s" in c1 and "KMIN_MAP 2 1 2 3 4" in c1, r.stderr + c1)
+check("comments and blank lines of conf_files are dropped", "#" not in c1 and "vendor" not in c1, c1)
+check("case conf_files come after the spec's", "RATE_AI 200Mb/s" in c3 and "RATE_AI 80Mb/s" not in c3, c3)
+check("spec conf beats conf_files", "U_TARGET 0.9\n" in c1 and "U_TARGET 0.95" not in c1, c1)
+m = json.loads(e.b("202611/1102-p0-y/hpcc/s1/manifest.json").read_text())
+check("manifest records template and conf_files hashes", len(m["conf_inputs_sha256"]) == 3 and bool(m["conf_template_sha256"]), str(m.get("conf_inputs_sha256")))
+before = e.tree()
+(e.d/"hp.conf").write_text("RATE_AI 160Mb/s\n"); r = e.run("--only", "hpcc", "--repeats", "2-2")
+check("changed conf_files refused", r.returncode != 0 and "conf_files" in r.stderr and e.tree() == before, r.stderr)
+(e.d/"hp.conf").write_text("RATE_AI 200Mb/s\n"); r = e.run("--only", "hpcc", "--repeats", "2-2")
+check("unchanged conf_files can add repeats", r.returncode == 0 and e.b("202611/1102-p0-y/hpcc/s2").is_dir(), r.stderr)
+before = e.tree()
+(e.d/"base.conf").write_text("ENABLE_MONITOR 1\nMON_END 200\n"); e.spec["cases"].append({"name": "timely", "conf": {"CC_MODE": 7}})
+r = e.run("--only", "timely")
+check("changed conf template refused even for a new case", r.returncode != 0 and "conf template" in r.stderr and e.tree() == before, r.stderr)
+(e.d/"base.conf").write_text("ENABLE_MONITOR 1\nMON_END 100\n"); e.spec["cases"].pop()
+(e.d/"seed.conf").write_text("SEED 3\n"); e.spec["conf_files"] = [str(e.d/"seed.conf")]; r = e.run("--tag", "b")
+check("SEED in conf_files refused", r.returncode != 0 and "SEED" in r.stderr and e.tree() == before, r.stderr)
+e.spec["conf_files"] = str(e.d/"cc.conf"); r = e.run("--tag", "c")
+check("conf_files that is not a list refused", r.returncode != 0 and "list" in r.stderr and e.tree() == before, r.stderr)
+e.spec["conf_files"] = [str(e.d/"missing.conf")]; r = e.run("--tag", "d")
+check("missing conf file refused", r.returncode != 0 and "not found" in r.stderr and e.tree() == before, r.stderr)
 
 # ---- tag
 e = Env("p0-x"); e.run(); before = e.tree()
@@ -270,7 +301,7 @@ libdir = Path(tempfile.mkdtemp(dir=TMP, prefix="t_lib")); src = Path(real).resol
 for so in src.glob("libns3*.so"): shutil.copy(so, libdir / so.name)
 env = {**os.environ, "LD_LIBRARY_PATH": str(libdir)}
 f1 = subprocess.run([sys.executable, "-c", code, real], capture_output=True, text=True, env=env).stdout.split()
-victim = libdir / "libns3.36.1-point-to-point-debug.so"; victim.write_bytes(victim.read_bytes() + b"\0")
+victim = next(libdir.glob("libns3.36.1-point-to-point*.so")); victim.write_bytes(victim.read_bytes() + b"\0")
 f2 = subprocess.run([sys.executable, "-c", code, real], capture_output=True, text=True, env=env).stdout.split()
 check("changing only an ns-3 library changes the fingerprint, not the binary hash", f1[0] == o[0] and f2[0] != f1[0] and f2[1] == f1[1], f"{f1} {f2}")
 shutil.rmtree(libdir)
