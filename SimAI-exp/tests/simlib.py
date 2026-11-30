@@ -76,7 +76,8 @@ def idle_workload(gpus, path):
 
 
 def run(topo_path, flows, out, threads=8, cc="dcqcn", settings=None, workload=None, timeout=3600, sim=None):
-    """flows: (src, dst, size_bytes, start_ns[, pg]). Returns a dict with the parsed outputs."""
+    """flows: (src, dst, size_bytes, start_ns[, pg]), or the FLOW_FILE text itself (e.g. the DAG format of FIX-020).
+    Returns a dict with the parsed outputs."""
     topo_path = Path(topo_path).resolve()
     out = Path(out)
     out.mkdir(parents=True, exist_ok=False)
@@ -85,8 +86,11 @@ def run(topo_path, flows, out, threads=8, cc="dcqcn", settings=None, workload=No
     if workload is None:
         idle_workload(t.gpus, out / "workload.txt")
         workload = out / "workload.txt"
-    rows = [f"{f[0]} {f[1]} {f[4] if len(f) > 4 else 3} 100 {f[2]} {f[3] / 1e9:.9f}" for f in flows]
-    (out / "flow.txt").write_text("\n".join([str(len(flows))] + rows) + "\n")
+    if isinstance(flows, str):
+        (out / "flow.txt").write_text(flows)
+    else:
+        rows = [f"{f[0]} {f[1]} {f[4] if len(f) > 4 else 3} 100 {f[2]} {f[3] / 1e9:.9f}" for f in flows]
+        (out / "flow.txt").write_text("\n".join([str(len(flows))] + rows) + "\n")
     (out / "trace.txt").write_text("0\n")
     (out / "run.conf").write_text(build_conf(cc, nic_gbps(t), settings))
     cmd = ["systemd-run", "--user", "--scope", "-q", "-p", f"MemoryMax={MEM_CAP}", "-p", "MemorySwapMax=0",

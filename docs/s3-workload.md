@@ -42,7 +42,8 @@ Claude 按推荐决定（理由见第 3 节的调查结果；用户可以改）�
 | F6 | **训练作业总是占满拓扑中的全部 GPU**（G3）：前端按拓扑的 GPU 数建 `Sys` 和通信组，负载文件里的 `all_gpus` 不起作用 | SimAI `network_frontend/ns3/AstraSimNetwork.cc` `main1()`（`{gpu_num}` 传入 `Sys`） | 训推混合（部分 GPU 训练）现在做不到 | S3.7 中修改平台（先在 S3.2 中确认行为） |
 | F7 | `FLOW_FILE` 的流只能按固定时刻开始（开环）；同一对 GPU 之间最多 65536 条（sport 16 位）；所有流在建网时安装 | `entry.h` `start_injected_flows()` | 推理的解码步之间、层与层之间有依赖：网络变慢时下一步应该推后，开环注入做不到，TPOT 会被低估或重叠 | S3.5 扩展为按依赖触发（平台修改） |
 | F8 | 完整迭代的流量太大：70B（128 GPU、TP8、DP16）每次迭代每张网卡 DP 流量约 GB 级，全网 TB 级；按 S2 的实测速度（512 GPU 置换约 170 MB/s 仿真流量），一个迭代要数小时 | — | 包级仿真只能覆盖窗口 | 第 2 节第 3 条 |
-| **F9** | **TP=1 时 EP 组、DP_EP 组为空，`ALLTOALL_EP` 等静默出错**（S3.2 L1 实测） | SimCCL `src/mock/v2.30/MockNcclGroup.cc` 构造函数：EP、DP_EP 组从 TP 组拼出，TP 组只在 TP > 1 时建立 | TP=1、EP=8/64：`ALLTOALL_EP` 一条流都不发；TP=1、EP=8：`ALLGATHER_DP_EP` 落在 128 GPU 的错误组上；运行都显示 `finished`。DeepSeek 式 MoE（TP=1、EP 跨机）的 All-to-All 全部丢失 | **平台错误，S3 暂停，等用户决定修法**（第 6 节） |
+| **F9** | **TP=1 时 EP、DP_EP 通信静默出错**（S3.2 L1 实测） | 两处：SimCCL `MockNcclGroup.cc` 的 EP、DP_EP 组从 TP 组拼出，TP=1 时没有 TP 组；SimAI `Workload.cc` 中 TP=1 时前向、输入梯度两列没有参与维度，EP 通信不建 phase | TP=1、EP=8/16/64：`ALLTOALL_EP` 一条流都不发；TP=1 时 `*_DP_EP` 落在 128 GPU 的错误组上；运行都显示 `finished`。DeepSeek 式 MoE（TP=1、EP 跨机）的 All-to-All 全部丢失 | **已修复（FIX-019，2026-11-28）**：用户决定 fork SimCCL 为 `SimCCL-e2e` |
+| **F10** | **集合通信流经过多条等价路径（ECMP）时负载会卡死**（S3.4 T2 实测，2026-11-28） | 推测在 SimAI 前端的接收匹配（`entry.h` `notify_receiver_receive_data()`、`AstraSimNetwork.cc` `sim_recv()`）：按 (`tag_id`, 源, 目的) 匹配，未认领的到达只存一个 `flowTag`；同一对 GPU 之间的流乱序完成时身份可能配错 | TR-D、TR-M 在 T-ToR_128g 上 3 种 CC 全部 `incomplete`；T-RO51 上同 rail 的能完成，跨 rail 的 `tr-m-nccl` 也卡住。缺的流从未发出。RC2 的实验（T-ToR 等多路径拓扑）都受影响 | **平台错误，S3 停在此处，等用户决定修法**（第 6 节） |
 
 SimAI 本身已有、经核对可用的能力：
 
@@ -60,13 +61,13 @@ SimAI 本身已有、经核对可用的能力：
 | 步骤 | 内容 | 产出 | 依赖 | 状态 |
 | --- | --- | --- | --- | --- |
 | **S3.1** | 环境与工具链 | 虚拟环境脚本；生成器公共模块（模型结构表、负载文件读写、参数清单）；AICB 对照脚本 | — | **完成**（2026-11-27）：虚拟环境与重建脚本；生成器公共模块随 S3.4 写 |
-| **S3.2** | 平台负载能力核查（ns-3，小规模） | 第 5.1 节 L1–L6 的结果 | S3.1 | **暂停**：L1 发现 F9（平台错误），等用户决定 |
-| **S3.3** | 计算时间模型 | 每层 FLOPs 公式、H100 峰值与效率的来源、与公开训练吞吐的对照 | — | 未开始 |
-| **S3.4** | 训练负载 TR-D、TR-M | 生成器 `train_workload.py`；128/256/512 GPU 的负载；5.2 节 T1–T4 通过 | S3.2、S3.3 | 未开始 |
-| **S3.5** | 流级驱动按依赖触发（G1，平台修改） | `FLOW_FILE` 扩展（旧格式结果不变）；5.3 节 D1–D4 通过 | S3.2 | 未开始 |
-| **S3.6** | 推理负载 IN | 轨迹与长度分布；生成器 `infer_flows.py`；5.4 节 I1–I4 通过 | S3.3、S3.5 | 未开始 |
-| **S3.7** | 训推混合 MX（G3、G9） | 训练作业只占部分 GPU；MX-sep、MX-shared 跑通；5.5 节 M1–M3 | S3.4、S3.6 | 未开始 |
-| **S3.8** | 指标、资源与定稿 | `SimAI-runs/analysis/metrics.py`（CCT、FCT slowdown、TTFT/TPOT、链路不均衡度）；资源估算表；回归（确定性、S2 测试、运行器）；第 7 节结果 | 全部 | 未开始 |
+| **S3.2** | 平台负载能力核查（ns-3，小规模） | 第 5.1 节 L1–L6 的结果 | S3.1 | **完成**（2026-11-28）：L1 发现并修复 F9（FIX-019）；L2–L6 通过；L5 发现 sport 回绕问题（S3.5 修）（7.2 节） |
+| **S3.3** | 计算时间模型 | 每层 FLOPs 公式、H100 峰值与效率的来源、与公开训练吞吐的对照 | — | **完成**（2026-11-28，7.3 节） |
+| **S3.4** | 训练负载 TR-D、TR-M | 生成器 `train_workload.py`；128/256/512 GPU 的负载；5.2 节 T1–T4 通过 | S3.2、S3.3 | **暂停**：T-RO51 上 3 种 CC 全部通过；T-ToR 上全部卡住，发现 F10（平台错误），等用户决定（7.4 节） |
+| **S3.5** | 流级驱动按依赖触发（G1，平台修改） | `FLOW_FILE` 扩展（旧格式结果不变）；5.3 节 D1–D4 通过 | S3.2 | **完成**（2026-11-28，FIX-020，7.5 节） |
+| **S3.6** | 推理负载 IN | 轨迹与长度分布；生成器 `infer_flows.py`；5.4 节 I1–I4 通过 | S3.3、S3.5 | **完成**（2026-11-28）：I1–I4 通过（7.6 节） |
+| **S3.7** | 训推混合 MX（G3、G9） | 训练作业只占部分 GPU；MX-sep、MX-shared 跑通；5.5 节 M1–M3 | S3.4、S3.6 | 进行中：FIX-021（作业只占前 all_gpus 个 GPU）已改、**未编译**；推理生成器可指定 GPU；`tests/s3/mixed.py` 已写 |
+| **S3.8** | 指标、资源与定稿 | `SimAI-runs/analysis/metrics.py`（CCT、FCT slowdown、TTFT/TPOT、链路不均衡度）；资源估算表；回归（确定性、S2 测试、运行器）；第 7 节结果 | 全部 | 进行中：`metrics.py`、`infer_metrics.py` 已写；运行器支持 `flow_file`（144/144） |
 
 S3.3 与 S3.2 互不依赖；S3.5 可以与 S3.4 交替做。
 
@@ -126,9 +127,10 @@ S3.3 与 S3.2 互不依赖；S3.5 可以与 S3.4 交替做。
 | --- | --- |
 | 训练负载用 AICB 还是自写生成器 | **按推荐**：自写，AICB 作对照（第 2 节） |
 | PP | **按推荐**：TR-D 不用 PP（TP8 × DP，分布式优化器）；不修 SimAI 的 PP（F5）。用户如要求 PP 流量，在 S3.5 的流级驱动上补 |
-| 推理轨迹用 Azure 还是 Mooncake | S3.6 中定（Azure 2023 的对话、代码两份轨迹各约 2 万、9 千条请求，平均输入约 1K、2K token；Mooncake 是长上下文） |
+| 推理轨迹用 Azure 还是 Mooncake | **已定**（用户，2026-11-28）：Azure 2023（对话为主，代码作对照）；S3 其余事项都按推荐决定，记录在本文件 |
 | 训练只占部分 GPU（G3）的实现方式 | S3.2 的 L4 之后定 |
-| **F9 怎么修（用户决定）** | SimCCL 是上游子模块（aliyun/SimCCL），没有 fork。可选：① fork SimCCL（像 ns-3 一样建 `SimCCL-e2e`），在构造函数里 TP=1 时把每个 rank 当作单独的“TP 组”来拼 EP、DP_EP 组（推荐，改动约 10 行，TP>1 时不变）；② 把 mock 复制进 SimAI 仓库，改 `build.sh` 的来源；③ 不修，TR-M 只用 TP≥2（DeepSeek-V3 实际训练是 TP=1，不推荐） |
+| **F10 怎么修（用户决定）** | 推荐：先逐流确认根因（在编译副本中临时埋点，记录每次接收匹配的 tag、flow id 与到达顺序），再把接收匹配改为按流的身份配对（或每个 (发, 收, tag) 用先进先出队列）；回归：确定性参考、L1、S2、`dag.py`、T-RO51 上的训练结果逐字节不变，T-ToR 与跨 rail 负载能跑完 |
+| F9 怎么修 | **已定**（用户，2026-11-28）：fork SimCCL 为 `zy-potato/SimCCL-e2e`（分支 `e2e-main`），修复见 FIX-019；其余事项按推荐 |
 
 ## 7. 交付物与结果
 
@@ -137,14 +139,158 @@ S3.3 与 S3.2 互不依赖；S3.5 可以与 S3.4 交替做。
 - `~/venvs/aicb-cpu`：`torch 2.5.1+cpu`、`numpy 1.26.4`、`pandas 2.2.3`；重建：`SimAI-exp/env/setup_aicb_venv.sh`（依赖 `requirements-aicb.txt`）。
 - AICB 试生成：LLaMA-70B 类（`--frame Megatron`，128 GPU、TP8、GA4）1302 项，所有计算时间为 1，DP 通信只有第一项（F1、F3）；DeepSeek 模式崩溃（F2）；Megatron MoE（TP1、EP64）出现 TP=1 的 470 MB `ALLGATHER`（F4）。输出已移出子模块。
 
-### 7.2 S3.2 平台负载能力（暂停，2026-11-27）
+### 7.2 S3.2 平台负载能力（完成，2026-11-28）
 
-T-RO51_128g，HPCC，单层负载，每 GPU 16 MiB：
+**L1（完成，2026-11-28）**：`python3 SimAI-exp/tests/s3/platform.py <输出目录> l1 [--compare SimAI-exp/tests/s3/l1-ref.txt]`，约 1 分钟。T-RO51_128g，HPCC，单层负载，每 GPU 16 MiB。下表是第一次运行（修复前，2026-11-27）：
 
 | 负载 | 流数 | 每条流 | 对端 | 结论 |
 | --- | --- | --- | --- | --- |
 | `ALLTOALL_EP`，TP=8、EP=8 | 896 = 128 × 7 | 2 MiB = 16 MiB / 8 | GPU 0 → 8、16…56（同 rail 8 台服务器） | 正确；完成 374.6 µs（最忙网卡 14 MiB，线速约 297 µs，HPCC η=0.95 约 313 µs） |
 | `ALLTOALL_EP`，TP=1、EP=8 / 64 | **0** | — | — | **F9** |
 | `ALLGATHER_DP_EP`，TP=8、EP=8 | 128 | 8 MiB | GPU 0 → 64（DP_EP 组 2 GPU） | 正确 |
-| `ALLGATHER_DP_EP`，TP=1、EP=8 | **130,048** | 16 KB | GPU 0 → 1、9（128 GPU 的组） | **F9** |
+| `ALLGATHER_DP_EP`，TP=1、EP=8 | **130,048** | 16 KB | GPU 0 → 1、9（128 GPU 的组；应为 16 GPU 的 DP_EP 组） | **F9** |
 
+F9 有两个原因（SimCCL 不建 EP/DP_EP 组；SimAI 在 TP=1 时不给前向、输入梯度列参与维度），只修第一个时 DP_EP 已正确，All-to-All 仍为 0 条流，两处都修后（FIX-019）：
+
+| 用例（共 13 个） | 结果 |
+| --- | --- |
+| TP=8：EP=8/16 的 All-to-All（前向列、输入梯度列），DP_EP 的 AllGather（EP=8）、ReduceScatter（EP=4） | 组成员、流数、每个 GPU 的字节 = (n−1)/n × S 全部正确；与修复前逐字节相同 |
+| TP=1：EP=8/16/64 的 All-to-All，输入梯度列的 All-to-All，DP_EP 的 AllGather（EP=8，组 16 GPU）、ReduceScatter（EP=16，组 8 GPU） | 全部正确（修复前全错） |
+| TP=1 时 TP 组的 AllReduce、AllGather | 不发流、不卡住（组只有 1 个 rank） |
+
+回归：`determinism.py --compare` 相同；`tests/s2/cc.py` 35/35，`net.py` 28/28。
+
+**对 S3.4 的提示**：TP=1、EP=16 时 All-to-All 用 432 µs，是按线速算的 2.6 倍；EP=64 为 1.9 倍。原因是 TP=1 时 EP 组是连续的 rank，跨机的对大多跨 rail，要经过 spine，ECMP 冲突使上行不均衡。真实的 DeepEP 跨机时先用 RDMA 发到目标服务器上同一本地序号的 GPU（同 rail），再经 NVLink 转发，网络上只有同 rail 流量。TR-M 要决定按哪种方式建模（S3.4 中定，依据 DeepEP 的实现）。
+
+**L2–L6（2026-11-28）**：`python3 SimAI-exp/tests/s3/platform.py <输出目录> l2 l3 l4 l5 l6`，约 2 分钟（L5 另约 40 秒），全部通过。
+
+| 编号 | 结果 |
+| --- | --- |
+| L2 | 64 MiB 的 AllReduce、AllGather、ReduceScatter：TP 组（8 GPU，NVLink）、DP 组（TP=8 时 16 GPU 跨机；TP=1 时 128 GPU）。流都在组内，每个 GPU 的发送字节**恰好**等于环形算法的理论值（AllReduce 2(n−1)/n·S，AG/RS (n−1)/n·S），比值全部为 1.0000。DP16 的 AllReduce 3.00 ms（每 GPU 120 MiB，按 HPCC 的 η 计约 2.68 ms，另有每步约 10 µs 的时延，共 30 步） |
+| L3 | `pp: 2`（AICB 的写法）：DP 组仍是 16 GPU（真实 PP=2 时应为 8），没有 PP 流量。确认 F5 |
+| L4 | `all_gpus: 64` 放在 128 GPU 拓扑上：128 个 GPU 全部运行负载，DP 组跨 16 台服务器。确认 F6 |
+| L5 | 注入流规模（T-RO51_128g，4 KB 小流，10 ms 内随机开始）：1 万条 0.9 s / 141 MB；10 万条 3.5 s / 194 MB；**100 万条 29.8 s / 724 MB（每条流边际约 0.6 KB）**。同一对超过 65536 条时报错退出。**发现**：集合通信流的 sport（16 位，与注入流共用计数器）回绕到注入流用过的端口时被当成注入流，负载收不到完成通知，运行以 `incomplete` 结束（0→8 注入 65536 条时复现，65535 条时正常）。只在同一对的注入流与集合通信流合计超过 65536 条时出现，不静默；登记为待处理问题，S3.5 修改 `FLOW_FILE` 时一起修 |
+| L6 | 只有计算：3 层 × (10 + 20 + 30) µs，结束于 180,009 ns（理论 180,000 ns，每步多 1 ns 的事件间隔）。重叠：一层的权重梯度 AllReduce（单独 3.00 ms）与下一层 1 ms 的输入梯度计算同时进行，结束时间不变（3.00 ms，不是 4.00 ms） |
+
+S3.2 的结论：TP=1/8 下 EP、DP_EP、TP、DP 组的划分和流量都与 Megatron/NCCL 一致（FIX-019 之后）；PP 和部分 GPU 运行做不到（F5、F6，分别按第 2 节和 S3.7 处理）；百万级注入流在内存上可行。
+
+### 7.3 S3.3 计算时间模型（完成，2026-11-28）
+
+文件：`SimAI-exp/workloads/generators/models.py`（模型结构表、参数量、每 token FLOPs、计算时间）；检查：`python3 SimAI-exp/tests/s3/models_check.py`（9/9，不需要仿真）。
+
+**公式**：计算时间 = FLOPs / (989.4 TFLOPS × 效率)。989.4 TFLOPS 是 H100 SXM 的稠密 BF16 峰值（H800 相同）。FLOPs 只计矩阵乘（每次乘加 2 FLOPs），注意力的 QKᵀ 与 AV 按完整 s × s 计（Megatron-LM、NeMo 统计模型 FLOPs 的口径，因果掩码不减半）；反向 = 2 × 前向；范数、激活、softmax、路由不计（< 1%）。
+
+**模型结构**（取自各模型公开的 `config.json`），参数量与公开值核对：
+
+| 模型 | 结构 | 参数量（计算 / 公开） |
+| --- | --- | --- |
+| Llama 3 70B（TR-D） | 80 层，h 8192，64 头 / 8 个 KV 头（GQA），头维 128，SwiGLU 28672，词表 128256，嵌入不共享 | 70.55B / 70.6B |
+| Llama 3 8B（对照） | 32 层，h 4096，32 / 8 头，FFN 14336 | 8.03B / 8.03B |
+| DeepSeek-V3（TR-M） | 61 层（前 3 层稠密 FFN 18432），h 7168，MLA（128 头，q_lora 1536，kv_lora 512，nope 128 + rope 64，v 128），256 个路由专家 + 1 个共享专家，专家 FFN 2048，top-8，词表 129280 | 671.03B / 671B；激活 37.55B / 37B（不含 MTP 模块） |
+
+**FLOPs 口径的核对**：NeMo 性能表（DGX-H100 预训练，FP8）给出的“Model TFLOP/s/GPU ÷ tokens/s/GPU”就是它统计的每 token FLOPs：Llama3-70B 780/1621 = 4.812×10¹¹（24.12 版 786/1633 = 4.813×10¹¹），本模型 4.814×10¹¹；Llama3-8B 800/13812 = 5.792×10¹⁰，本模型 5.791×10¹⁰。相差不超过 0.05%。按因果掩码减半计时会低 7–11%，所以采用上面的口径，与下面的效率数据一致。
+
+**效率**（端到端的 MFU，按同一口径）：
+
+| 负载 | 效率 | 来源 |
+| --- | --- | --- |
+| 稠密（TR-D） | 0.43 | Llama 3 技术报告（Dubey et al., 2024）表 4：405B 模型在 8,192 张 H100 上 BF16 MFU 43%（430 TFLOP/s/GPU），全部配置 38–43% |
+| MoE（TR-M） | 0.438 | 由 DeepSeek-V3 技术报告反推：预训练 14.8T token、序列长度 4K、2,664K H800 GPU 小时；本模型的每 token FLOPs（2.81×10¹¹，不含 MTP）× 14.8T ÷（2,664K × 3600 s × 989.4 TFLOPS）。DeepSeek 用 FP8 计算，这里仍按 BF16 峰值折算，即“与 BF16 峰值相比的等效效率” |
+
+说明：MFU 是端到端的值，含没有被掩盖的通信和流水线气泡，用作纯计算的效率会使计算时间略偏长（通信显得更容易被掩盖）。两个独立来源都在 0.43 左右，取这个值；S3.4 的窗口实验另做 0.3、0.6 的敏感性。NeMo 表中的数是 FP8（780 TFLOP/s ≈ FP8 峰值 1979 的 39%），只用于核对 FLOPs 口径，不用作效率。
+
+来源：[Llama 3 技术报告](https://arxiv.org/abs/2407.21783)；[NeMo 25.04 性能表](https://docs.nvidia.com/nemo-framework/user-guide/25.11/performance/archive/25.04-performance-summary.html)、[24.12 性能表](https://docs.nvidia.com/nemo-framework/user-guide/25.11/performance/archive/24.12-performance-summary.html)；DeepSeek-V3 技术报告（arXiv 2412.19437）表 1 与第 4.2 节；H100 SXM 规格（NVIDIA H100 datasheet）。
+
+### 7.4 S3.4 训练负载（进行中，2026-11-28）
+
+文件：生成器 `SimAI-exp/workloads/generators/train_workload.py`；负载 `SimAI-exp/workloads/generated/s3-train/`（128/256/512 GPU，附 `manifest.json`）；检查 `python3 SimAI-exp/tests/s3/train.py <输出目录> [t1] [run] [--cc …] [--topo …]`。
+
+**建模决定**（按推荐，理由附后）：
+
+| 事项 | 决定 | 理由 |
+| --- | --- | --- |
+| 仿真窗口 | 一次迭代的**最后一个微批**（前向、反向、梯度同步），层数可调（TR-D 4 层，TR-M 2 层），每层的通信量与完整模型相同 | 没有 PP 时，前面的微批只有 NVLink 上的 TP 通信，一次迭代的全部网络流量（DP 梯度同步）都在最后一个微批；完整迭代 TB 级流量跑不完（F8） |
+| TR-D 并行 | Llama 3 70B，TP 8（服务器内，序列并行）× DP（16/32/64），分布式优化器，序列 8192，微批 1 | F5（不仿真 PP）；显存：权重 bf16 17.6 GB + fp32 梯度 35 GB + 优化器状态 / DP 6.6 GB（DP 16）+ 激活（SP、选择性重算）约 11 GB，单卡约 71 GB < 80 GB，是可行的真实配置 |
+| TR-D 通信 | 每层 4 行：SP 的 AllGather（前向）/ ReduceScatter（反向）与 ReduceScatter / AllGather 成对，每次 2·s·h 字节（128 MiB）；梯度按层 ReduceScatter（fp32，4 B/参数），参数按层 AllGather（bf16，2 B/参数），放在各自权重行的上一行，使反向时先 RS 后 AG，下一次前向等它完成 | Megatron-LM 的序列并行与分布式优化器（bf16 训练时梯度累加与规约用 fp32）；按层（桶）与反向重叠。AG 实际发生在优化器更新后、下一迭代前向时，这里在反向末尾就发出，重叠略多 |
+| TR-M 规模 | DeepSeek-V3 的 MoE 层在 128 GPU 上 = 其 2048 GPU 训练（PP 16、EP 64）的**一个流水线 stage**；注意力 DP，无 TP；专家 DP 2（256/512 GPU 时 4/8） | 671B 模型放不进 128 张卡，但一个 stage 正好 128 张卡，流量形态与真实训练一致（PP 流量不仿真，F5） |
+| TR-M 的 All-to-All | **默认 DeepEP 式**：跨机时每个 token 只经 RDMA 发到持有其专家的每台其他服务器一次（同一本地序号的 GPU，即同 rail），再在服务器内经 NVLink 转发；路由按 DeepSeek-V3 的节点限制（最多 4 台服务器）。每 token 平均发往其他服务器 3.46 台（蒙特卡洛，均匀打分）。分发 FP8（7168 + 每 128 个元素一个 fp32 缩放 = 7392 B/token），合并与反向 bf16（14336 B）。NVLink 转发与 RDMA 流水并行，不仿真 | DeepSeek-V3 训练用的就是 DeepEP 的 internode 内核；S3.2 L1 显示按 NCCL 直接 All-to-All（跨 rail）建模会经过 spine、比线速慢 2–2.6 倍，与真实部署不符。另提供 `--a2a nccl`（TP 1、EP 64 个连续 GPU）作对照 |
+| TR-M 的负载头 | 写 TP 8、EP 8，借 SimCCL 的组结构：“TP 组”= 一台服务器（不发流量），“EP 组”= EP 域内 8 台服务器上同一本地序号（DeepEP 的 RDMA 对端），“DP 组”= 所有服务器上同一本地序号，“DP_EP 组”= 另一个 EP 域中持有相同专家的 GPU | SimAI 只有这几种组；L1 已验证这些组的成员 |
+| TR-M 的梯度 | 专家：DP_EP 组上 ReduceScatter（fp32）/ AllGather（bf16）；所有 GPU 都有副本的权重（注意力、共享专家）：只仿真网络部分，“DP 组”上的 ReduceScatter / AllGather，大小取成使每张网卡发送的字节等于 NCCL 环在 128 GPU 上的值（(G−1)/G·S/8） | 真实是 128 GPU 的环，大部分在 NVLink 上；网络上每张网卡的字节数与之相同 |
+| 计算时间 | S3.3 的 FLOPs 模型；反向的输入梯度 = 线性层前向 + 2 × 注意力核心，权重梯度 = 线性层前向；`--eff-scale` 做敏感性 | 7.3 节 |
+
+**T1–T4，HPCC，T-RO51_128g（2026-11-28）**：15/15。
+
+| 负载 | 仿真耗时 / 内存 | 流数 | 每 GPU 网络字节（实测 = 理论） | NVLink 字节 | 窗口 / 估算 |
+| --- | --- | --- | --- | --- | --- |
+| TR-D 128g（4 层） | 510 s / 502 MB | 260,096 | 2,406,481,920，128 个 GPU 全相同 | 3,758,096,384，全相同 | 86.73 ms / 79.65 ms（计算 57.18 + 阻塞通信 10.44 + 最后一层梯度 12.03），1.09 |
+| TR-M 128g（2 层） | 256 s / 179 MB | 15,360 | 2,829,737,984，全相同 | 0 | 124.05 ms / 127.79 ms（计算 85.21 + 阻塞 All-to-All 28.57 + 最后一层梯度 14.01），0.97 |
+
+T1 另核对：SP 通信每次 2·s·h = 128 MiB、每层 8 次；梯度 RS = 4 B × 每层参数 / TP；DeepEP 每对端字节 = tokens × r/7 × 7392；`--a2a nccl` 的 bf16 All-to-All 大小与 AICB 相同（469,762,048 = 2·s·h·top-k）。TR-M 的窗口比估算略短，是因为最后一层的几个梯度同步实际并行（不同的组），估算按串行加。
+
+**3 种 CC × 2 个拓扑（2026-11-28，`train.py run --cc hpcc,dcqcn,timely --topo T-RO51_128g,T-ToR_128g`）**：T-RO51 上 6 个运行全部通过（每 GPU 网络字节都与理论值相同）；**T-ToR 上 6 个全部没跑完**（F10）。
+
+| 负载 | 拓扑 | HPCC | DCQCN | TIMELY |
+| --- | --- | --- | --- | --- |
+| TR-D 128g | T-RO51 | 86.73 ms（1.09 × 估算），508 s | 82.93 ms（1.04），395 s | 83.03 ms（1.04），404 s |
+| TR-M 128g | T-RO51 | 124.05 ms（0.97），234 s | 119.56 ms（0.94），193 s | 119.63 ms（0.94），202 s |
+| TR-D 128g | T-ToR | 卡住：每 GPU 只发出约 333 MB（应为 2.41 GB） | 同左 | 同左 |
+| TR-M 128g | T-ToR | 卡住：约 1.79 GB（应为 2.83 GB） | 同左（跑满 2 小时超时） | 同左 |
+
+**F10 的调查（2026-11-28）**：
+
+- 卡住时网络中已经没有 QP（QP 速率监控在 160 ms 后为空），没有丢包、没有 PFC；rank 0 报告 pass 完成，但后续的权重梯度集合通信没有完成。缺的流**从未发出**：TR-D 2 层时，同一负载在 T-RO51 上完成的流与 T-ToR 上完成的流逐一对比，T-ToR 缺 6296 条，全部是本地序号 4–7 的 GPU 的 DP 环上的跨服务器流（本地序号 0–3 的环全部完成）。
+- 缩小：TR-D 1 层在 T-ToR 上能完成（87 ms，比 T-RO51 慢，ECMP 冲突），2 层、3 层卡住；单个 AllReduce / ReduceScatter / All-to-All、两个并发 RS、T-RO51 上 3–8 个并发 RS 都能完成。
+- 交叉验证：T-RO51 上的 `tr-m-nccl`（TP 1、EP 64 连续 GPU，跨 rail 流量经 spine 的 ECMP）**也卡住**；同一拓扑上同 rail 的负载都能完成。所以与拓扑类型无关，与“同一对 GPU 之间的流是否走多条路径、乱序完成”有关。
+- 推测的根因（未逐流确认）：SimAI 前端按 (`tag_id`, 源, 目的) 把收到的数据配给等待的接收（`sim_recv` / `notify_receiver_receive_data`），`tag_id` = 层号 × chunk 数 × 通道数 + chunk 数 × 通道 + chunk 号（`NcclFlowModel.cc`）；还没被认领的到达只在 `receiver_pending_queue[(收, 发), tag]` 里存一个 `flowTag`，同一对、同一 tag 再到达时覆盖前一个。单一路径下同一对之间的流按发出顺序完成，配对总是对的；多路径下后发的流可能先完成，NcclFlowModel 据以触发后续流的 `current_flow_id` 就可能配错或丢失，环上的后续流永远不被触发。
+- 影响：凡是集合通信流量走多条等价路径的实验都可能卡死（不静默，状态为 `incomplete`）。RC2 的主拓扑 T-ToR、T-RO25，以及 T-RO51 的跨 rail 流量都在其中；S1/S2 在这些拓扑上只用注入流测试（注入流不经过接收匹配），所以没有暴露。注入流（推理负载）不受影响。
+
+### 7.5 S3.5 流级依赖驱动（完成，2026-11-28，FIX-020）
+
+`FLOW_FILE` 以 `DAG <n>` 开头时，每行 `id src dst pg dport size start_s ndeps dep… delay_ns`：有依赖的流在 max(`start_s`，最晚依赖完成 + `delay_ns`) 开始；`size 0` 且 `src = dst` 的行是该 GPU 上的屏障（不发数据，用来表示“收齐输入 → 计算 → 发出”）。旧格式不变。所有注入流在建网时按文件顺序分配 sport（每对 GPU 从 10000 起，16 位），分析脚本据此在 `fct.txt` 中找到每条流（生成器把 sport 直接写进 `flows.csv`）。依赖的记账只在子流源 GPU 的 LP 上做，结果与线程数无关。同时修了 S3.2 L5 发现的 sport 回绕问题（集合通信流跳过注入流的端口；端口全被占用时报错）。详见 `simai-fixes.md` FIX-020。
+
+检查：`python3 SimAI-exp/tests/s3/dag.py <输出目录>`，约 5 分钟，20/20：
+
+| 编号 | 结果 |
+| --- | --- |
+| D1 | 旧格式不变：`determinism.py --compare` 相同，`platform.py l1 --compare` 13 个用例相同，`tests/s2/cc.py` 35/35、`net.py` 28/28 |
+| D2 | 链、扇入、扇出、释放时刻、屏障：9 条依赖流的开始时刻与公式逐纳秒相同 |
+| D3 | 3000 条流的随机 DAG：1 线程、8 线程、重跑结果相同（哈希 `aeacb203e8e628c9`） |
+| D4 | 与 All-to-All 负载同时运行都完成，注入流的 sport 全部可由文件顺序推出；端口回绕时跳过（141,800 条流完成），端口全满时报错 |
+
+第一次运行时 D4 卡住：我写的跳过端口的循环没有上限，测试用例恰好让一对 GPU 的 65536 个端口全被注入流占用，循环找不到空闲端口。加上限和报错后通过；测试改为“留 536 个空闲端口 + 600 次 All-to-All 使端口回绕”和“端口全满时报错”两个用例。
+
+**运行器的配合（S3.8 做）**：运行器现在把 `FLOW_FILE` 固定为空的 `flow.txt`，正式实验要用依赖驱动的推理负载时，需要 spec 能指定流文件（并把它的哈希记入 manifest、参与批次比较）。
+
+### 7.6 S3.6 推理负载（进行中，2026-11-28）
+
+文件：轨迹 `SimAI-exp/workloads/traces/azure-llm-2023/`（CC-BY 4.0，原样复制，附来源 commit 与 SHA-256）；生成器 `SimAI-exp/workloads/generators/infer_flows.py`；指标 `SimAI-runs/analysis/infer_metrics.py`；检查 `python3 SimAI-exp/tests/s3/infer.py <输出目录> [i1] [i2] [i3] [i4]`。
+
+**建模决定**（按推荐）：
+
+| 事项 | 决定 | 依据 |
+| --- | --- | --- |
+| 轨迹 | Azure LLM inference trace 2023（用户决定）。默认对话轨迹（19,366 个请求，输入均值 1155、输出均值 211 token），`--trace code` 用代码轨迹。只取输入/输出长度，有放回抽样；到达为泊松过程 | Splitwise（ISCA 2024）发布的轨迹 |
+| 部署（IN-128） | Prefill：2 个实例 × 32 GPU（服务器 0–3、4–7）；Decode：1 个实例 × 64 GPU（服务器 8–15）；DeepSeek-V3；注意力数据并行（一个请求只在一个 Prefill GPU、一个 Decode GPU 上），MoE 专家并行 | `scenario-plan.md` 4.2 节；DeepSeek 推理系统（Prefill 每单元 4 节点 EP32、DP32，Decode 18 节点 EP144、DP144） |
+| 负载 | `--load` = 到达率 / Prefill 能力；能力 = 64 个 Prefill GPU × 每 GPU 吞吐（FLOPs 模型，按轨迹平均输入长度）÷ 平均输入长度 = 305 请求/s（对话轨迹） | 7.3 节 |
+| Prefill | 只算时间，不仿真 Prefill 实例内部的 All-to-All：每个请求在其 Prefill GPU 上先来先服务，时长 = 输入 × 每 token 前向 FLOPs / (峰值 × 0.438)。从 −30 s 开始排队，使窗口处于稳态 | FLOPs 模型给出约 5.5k token/s/GPU；DeepSeek 公布每节点 73.7k token/s（含 56.3% 缓存命中），折算实际计算约 4.0k token/s/GPU，同量级 |
+| KV Cache | 每个请求一条流，Prefill GPU → Decode GPU，大小 = 输入 × 61 层 × (512 + 64) × 2 B = 输入 × 70,272 B，在 Prefill 结束时开始；Decode GPU 轮转分配 | MLA 的压缩 KV（BF16） |
+| Decode | 每个 Decode GPU 跑 `--steps` 个解码步，DeepSeek 的双微批流水（每层：注意力 A、注意力 B、专家 A、专家 B；一个微批通信时另一个计算），用屏障表达“输入到齐且 GPU 空闲 → 计算 → 发出”。分发（FP8，7392 B）与合并（BF16，14336 B）按 DeepEP 低时延内核：每个（token，专家）副本直接发往专家所在 GPU；每个 token 均匀选 8 个不同专家，每 GPU 4 个专家 | DeepSeek 推理系统概述：“dispatch FP8、combine BF16”“dual-batch overlap” |
+| Decode 的计算时间与批大小 | 解码受显存带宽限制，计算时间不按 FLOPs 推，而按 DeepSeek 实测标定：每步计算 = 1/21 s（每用户 20–22 token/s），平均分到 61 层 × 2 块 × 2 个微批（每块 195 µs）；每 GPU 批大小按 Little 定律 = 到达率 × 平均输出长度 × TPOT / 64（load 0.8 时 38） | DeepSeek 推理系统概述 |
+| 窗口 | 默认 3 个解码步（143 ms），KV 流取 Prefill 结束落在窗口内的请求。3 步约 256 万条流（流文件 150 MB），生成 33 s | 解码每步约 85 万条流，内存约 0.6 KB/流（S3.2 L5） |
+| 指标 | KV 传输时间与减速比（相对 `fct.txt` 的独立完成时间）；TTFT = Prefill 结束 − 到达（解析）+ KV 传输时间（即可以开始解码的时刻，按用户的定义含 KV 传输）；TPOT = GPU 在相邻两步最后一层的合并流全部到齐的时间差 | — |
+
+已知简化：Prefill 内部的 All-to-All 不仿真（关注点是 Decode 侧 KV 大流与 All-to-All 小流的冲突）；Decode 批在窗口内固定（新请求加入不改变 All-to-All 的大小分布）；Decode 实例内同一服务器的 GPU 之间走 NVLink。
+
+I1–I2（不需要仿真）6/6：生成的输入/输出长度与轨迹的 KS 距离 0.0070 / 0.0098（1% 临界值 0.0190）；到达间隔与指数分布的 KS 0.0098 < 0.0172；KV 流大小 = 输入 × 70,272；每条合并流的副本数等于对应分发流；每个微批发出约 batch × 8 × 63/64 个副本。
+
+I3–I4（ns-3，T-RO51_128g，2026-11-28）：
+
+| 编号 | 结果 |
+| --- | --- |
+| I3 只有 KV 流（load 0.2，2 s 窗口，133 次传输） | DCQCN：不与其他传输重叠的 104 次减速比 0.997–1.000（判据 ≤ 1.01）。HPCC：孤立的 99 次 1.058–1.114，均值 1.092——这是 HPCC 在多跳路径上的固有行为（见下），不是负载的问题 |
+| I3 只有 Decode（load 0.8，3 步，256 万条流，91 s、731 MB） | TPOT 均值 47.619 ms、P99 47.624 ms，等于标定的计算时间 47.62 ms：双微批流水完全掩盖了 All-to-All |
+| I4 KV + Decode，HPCC | load 0.2 / 0.5 / 0.9：每 GPU 批 10 / 24 / 44，窗口内 KV 传输 11 / 19 / 30 次，132 万 / 220 万 / 264 万条流，31 / 62 / 105 s，449 / 650 / 748 MB，全部完成。KV 减速比均值 1.24 / 1.40 / 1.64，P99 1.27 / 1.63 / 1.99；TPOT 均值都是 47.619 ms（P99 ≤ 47.628 ms）。TTFT 主要由 Prefill 排队决定（P50 0.07–0.21 s，P99 0.9–2.0 s） |
+
+**第一次运行 I3 失败（7/8）的原因**：判据“孤立 KV 传输减速比 ≤ 1.05”是按 HPCC 单流 0.94 × 线速定的，实测孤立传输到 1.114。二分把原因缩小到“目标流之前有一个包经过它的某一跳”，进一步定位到 HPCC 的 INT 量化与“取各跳最大值”（`s2-network.md` 7.8 节，`tests/s2/hpcc_int_sync.py`）。代码与 HPCC 原版相同，参数来自 `run.py`，所以是基线的固有行为，不改。I3 改为用 DCQCN 检验“无干扰时按线速传输”，HPCC 只记录。
+
+**观察**（S5 / RC3 要用）：在本窗口、本部署下，Decode 的 All-to-All 每层每个微批只有约 1 MB/GPU，被双微批流水完全掩盖，TPOT 对 KV 大流不敏感；KV 传输本身被 Decode 的 All-to-All 拖慢（load 0.9 时 P99 减速比约 2）。问题三（KV 大流拖慢 Decode 小流）要在更大的 Decode 批、更长的上下文或不掩盖通信的部署下才会体现在 TPOT 上；这是 S5 复现问题三时要设计的条件，不在 S3 解决。

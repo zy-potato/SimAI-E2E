@@ -13,7 +13,7 @@
 
 1. **改 SimAI / ns-3 之前，先确认不会出错、不影响实验和数据分析。** 确认无影响可以直接改，不用询问；但必须登记到 `docs/simai-fixes.md`（`FIX-NNN`，六段格式：标题、出错位置、出错原因、出错后果、修改方案、原代码与修复后的代码），结束后向用户说明内容、位置、影响、用法和运行方法。
 2. **先做大量验证；发现错误立刻停下**，不要在错误的方法上继续改；改完要审阅。
-3. **git 提交和推送由用户执行**，Claude 只给命令。顺序：ns-3 → SimAI → 根仓库，见 `docs/git-guide.md`。
+3. **git 提交和推送由用户执行**，Claude 只给命令。顺序：ns-3 / SimCCL → SimAI → 根仓库，见 `docs/git-guide.md`。
 4. **本机 15 GB 内存。所有仿真都必须加内存硬上限并禁用交换**：
    `systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 <命令>`。
    不要用 `ulimit -v`（2026-11-02 因此耗尽内存，整机卡死、输入法崩溃）。编译也这样包一层（`MemoryMax=7G`）。
@@ -28,8 +28,9 @@
 | `.`（根仓库） | 文档、`SimAI-exp/`、`SimAI-runs/`、子模块指针 | `origin` zy-potato/SimAI-E2E `main` |
 | `SimAI/` | astra-sim 前端（`astra-sim-alibabacloud/astra-sim/network_frontend/ns3/` 的 `entry.h`、`common.h`、`AstraSimNetwork.cc`） | `sender` zy-potato/SimAI-Sender `e2e-main` |
 | `SimAI/ns-3-alibabacloud/` | 网络层：`simulation/src/point-to-point/model/`（`rdma-hw`、`switch-node`、`qbb-net-device`…） | `e2e` zy-potato/ns-3-alibabacloud-e2e `e2e-main` |
+| `SimAI/SimCCL/` | NCCL 通信组与流模型（`src/mock/v2.30/`，编译时复制进 ns-3） | `e2e` zy-potato/SimCCL-e2e `e2e-main`（FIX-019 起 fork） |
 
-- ns-3 代码**只改** `SimAI/ns-3-alibabacloud/`。编译会删除并重新复制 `astra-sim-alibabacloud/extern/network_backend/ns3-interface/`，在那里改的东西会丢。
+- ns-3 代码**只改** `SimAI/ns-3-alibabacloud/`，SimCCL 只改 `SimAI/SimCCL/src/mock/v2.30/`。编译会删除并重新复制 `astra-sim-alibabacloud/extern/network_backend/ns3-interface/`，在那里改的东西会丢。
 - `git st-all`（根仓库别名）一次看三层的状态。
 
 ## 常用命令
@@ -43,13 +44,14 @@ python3 SimAI-exp/tools/run_experiment.py <exp-id> [--repeats 5] [--only a,b] [-
 python3 SimAI-runs/analysis/monitor.py <运行目录>
 
 # 测试
-python3 SimAI-exp/tests/runner/test_runner.py                       # 运行器回归，137 项，约 3 分钟
+python3 SimAI-exp/tests/runner/test_runner.py                       # 运行器回归，144 项，约 3 分钟
 python3 SimAI-exp/tests/regress/determinism.py <输出目录> --compare SimAI-exp/tests/regress/determinism-ref.txt  # 改 SimAI 后确认结果不变（约 30 秒）
 python3 SimAI-exp/tests/regress/determinism.py <输出目录> --save ref.txt     # 有意改变结果、或改了 base.conf / configs/cc 后：存新参考
 python3 SimAI-exp/tests/s2/net.py <输出目录>        # 网络层 N2–N4（PFC、ECN、ECMP），约 1 分钟
 python3 SimAI-exp/tests/s2/cc.py <输出目录>         # 三种基线 C1–C4，约 30 秒
 python3 SimAI-exp/tests/s2/stress.py <输出目录>     # 512 GPU 压力 R1 与 1/8 线程 R2，约 20 分钟
 python3 SimAI-exp/tests/s2/upstream_diff.py <HPCC 原版文件目录>   # CC 实现与 HPCC 原版逐函数比较
+python3 SimAI-exp/tests/s3/platform.py <输出目录> l1 --compare SimAI-exp/tests/s3/l1-ref.txt   # 负载能力 L1（EP/DP_EP 组、All-to-All），约 1 分钟
 python3 SimAI-exp/tools/check_topology.py SimAI-exp/topo/s1/T-*      # 拓扑静态检查
 python3 SimAI-exp/tests/s1/s1.py <输出目录> [拓扑的绝对路径...]       # 拓扑仿真检查，全部约 30 分钟
 ```

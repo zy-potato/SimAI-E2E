@@ -1,0 +1,171 @@
+{
+ "generator": "SimAI-exp/workloads/generators/train_workload.py",
+ "args": {
+  "scenario": "tr-m",
+  "gpus": 256,
+  "layers": 2,
+  "seq": 4096,
+  "mbs": 1,
+  "eff_scale": 1.0,
+  "a2a": "deepep",
+  "seed": 1,
+  "out": "SimAI-exp/workloads/generated/s3-train/tr-m_256g"
+ },
+ "efficiency": {
+  "dense": 0.43,
+  "moe": 0.438
+ },
+ "peak_bf16": 989400000000000.0,
+ "info": {
+  "model": "deepseek-v3",
+  "a2a": "deepep",
+  "header_tp": 8,
+  "header_ep": 8,
+  "ep_gpus": 64,
+  "dp_ep": 4,
+  "tokens_per_gpu": 4096,
+  "local_experts": 4,
+  "expert_params_per_gpu_per_layer": 176160768,
+  "replicated_params_per_layer": 231147520,
+  "compute_ns_per_layer": {
+   "fwd": 14201105.379709857,
+   "bwd": 28402210.759419713
+  },
+  "remote_servers_per_token": 3.4604
+ },
+ "totals": {
+  "net_bytes_per_gpu": 3359625216,
+  "nvlink_bytes_per_gpu": 0,
+  "compute_ns": 85206650
+ },
+ "ops": [
+  {
+   "line": "L0_dense_pag",
+   "column": "wg",
+   "op": "ALLGATHER",
+   "size": 59441152,
+   "net_bytes": 57583616,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L0_attn",
+   "column": "wg",
+   "op": "REDUCESCATTER",
+   "size": 118849536,
+   "net_bytes": 115135488,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L0_dispatch",
+   "column": "fwd",
+   "op": "ALLTOALL_EP",
+   "size": 119742464,
+   "net_bytes": 104774656,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L0_dispatch",
+   "column": "ig",
+   "op": "ALLTOALL_EP",
+   "size": 232226816,
+   "net_bytes": 203198464,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L0_experts_pag",
+   "column": "wg",
+   "op": "ALLGATHER_DP_EP",
+   "size": 352321536,
+   "net_bytes": 264241152,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L0_experts",
+   "column": "fwd",
+   "op": "ALLTOALL_EP",
+   "size": 232226816,
+   "net_bytes": 203198464,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L0_experts",
+   "column": "ig",
+   "op": "ALLTOALL_EP",
+   "size": 232226816,
+   "net_bytes": 203198464,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L0_experts",
+   "column": "wg",
+   "op": "REDUCESCATTER_DP_EP",
+   "size": 704643072,
+   "net_bytes": 528482304,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L1_dense_pag",
+   "column": "wg",
+   "op": "ALLGATHER",
+   "size": 59441152,
+   "net_bytes": 57583616,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L1_attn",
+   "column": "wg",
+   "op": "REDUCESCATTER",
+   "size": 118849536,
+   "net_bytes": 115135488,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L1_dispatch",
+   "column": "fwd",
+   "op": "ALLTOALL_EP",
+   "size": 119742464,
+   "net_bytes": 104774656,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L1_dispatch",
+   "column": "ig",
+   "op": "ALLTOALL_EP",
+   "size": 232226816,
+   "net_bytes": 203198464,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L1_experts_pag",
+   "column": "wg",
+   "op": "ALLGATHER_DP_EP",
+   "size": 352321536,
+   "net_bytes": 264241152,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L1_experts",
+   "column": "fwd",
+   "op": "ALLTOALL_EP",
+   "size": 232226816,
+   "net_bytes": 203198464,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L1_experts",
+   "column": "ig",
+   "op": "ALLTOALL_EP",
+   "size": 232226816,
+   "net_bytes": 203198464,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L1_experts",
+   "column": "wg",
+   "op": "REDUCESCATTER_DP_EP",
+   "size": 704643072,
+   "net_bytes": 528482304,
+   "nvlink_bytes": 0
+  }
+ ]
+}

@@ -35,6 +35,8 @@
 | FIX-016 | 编译方式由 debug 改为 release（保留断言） | 编译 | SimAI / `build.sh` ×2；根仓库 `test_runner.py` | 已完成 | SimAI `c10ca9c`；根仓库 `a3a48d4` | 2026-11-25 |
 | FIX-017 | 新增：交换机缓存按端口总速率折算（`BUFFER_MB_PER_TBPS`） | 前端 | SimAI / `common.h` | 已完成 | SimAI `c10ca9c` | 2026-11-25 |
 | FIX-018 | 包的串行化时间和发包间隔向下取整到整纳秒，发送比标称速率快 | 网络层 | ns-3 / `data-rate`、`qbb-net-device`、`rdma-hw`、`rdma-queue-pair.h` | 已修复 | ns-3 `2e4b5d4`（SimAI `c10ca9c` 更新指针） | 2026-11-26 |
+| FIX-019 | TP=1 时 EP、DP_EP 通信静默出错（All-to-All 不发流、DP_EP 落在错误的组） | 两层 | SimCCL / `MockNcclGroup.cc`（v2.30）；SimAI / `Workload.cc` | 已修复 | 待提交 | 2026-11-28 |
+| FIX-020 | 新增：注入流按依赖触发（`FLOW_FILE` 的 DAG 格式与屏障）；集合通信流的 sport 回绕时跳过注入流的端口 | 前端 | SimAI / `common.h`、`entry.h` | 已完成 | 待提交 | 2026-11-28 |
 
 ## 条目模板
 
@@ -1423,6 +1425,202 @@ void RdmaHw::ChangeRate(Ptr<RdmaQueuePair> qp, DataRate new_rate){
 
 ---
 
+## FIX-019 TP=1 时 EP、DP_EP 通信静默出错（All-to-All 不发流、DP_EP 落在错误的组）
+
+> 状态：已修复 ｜ 仓库与提交：SimCCL-e2e `待提交`、SimAI `待提交` ｜ 日期：2026-11-28 ｜ 验证：`SimAI-exp/tests/s3/platform.py l1`（39 项功能检查通过；TP>1 的用例与修改前逐字节相同）、`determinism.py --compare` 相同、`tests/s2/cc.py` 35/35、`net.py` 28/28
+
+### 1. 标题
+
+张量并行 TP=1 时，负载中的 `ALLTOALL_EP` 等 EP 通信一条流都不发，`*_DP_EP` 通信落在一个错误的大组上，而仿真照常显示 `finished`。DeepSeek 式 MoE 训练（TP=1、EP 跨机）的 All-to-All 因此全部丢失。
+
+### 2. 出错位置
+
+两处，缺一处都不对：
+
+- SimCCL（上游子模块 aliyun/SimCCL，现 fork 为 zy-potato/SimCCL-e2e）：`src/mock/v2.30/MockNcclGroup.cc`，`MockNcclGroup::MockNcclGroup()` 的 `// init EP`、`//init EP_DP` 两段（修复前约第 101–175 行）。
+- SimAI：`astra-sim-alibabacloud/astra-sim/workload/Workload.cc`，`Workload::initialize_workload()` 中为每层选择参与维度（`selected_involved_dimensions`）之后、`new Layer(...)` 之前；根源在 `Workload::decode_involved_dimensions()` 与 `Sys::break_dimension()`。
+
+### 3. 出错原因
+
+1. **EP、DP_EP 组从 TP 组拼出，TP=1 时没有 TP 组。** 构造函数只在 `_TP_size > 1` 时建立 TP 组；EP 组取 EP 个相邻 TP 组中同一位置的 rank，DP_EP 组取间隔 EP 的 TP 组。TP=1 时 `AllTPGroups` 为空，`AllTPGroups[TP_idx].Ranks.size()` 为 0，EP、DP_EP 组一个也没有建。之后按组类型查组时查不到：EP 通信生成空的流模型；DP_EP 通信落到别的组上（实测为 128 GPU 的组）。
+2. **TP=1 时前向、输入梯度两列没有参与维度。** `break_dimension(1)` 返回 −1，`decode_involved_dimensions()` 对 `HYBRID_TRANSFORMER_FWD_IN_BCKWD` 给出“前向、输入梯度：无维度；权重梯度：全部维度”。集合通信只在参与的维度上建 phase，于是放在前向或输入梯度列的 EP 通信一个 phase 都没有，即使组已建好也不发流（只修第 1 处时实测仍为 0 条流）。这两列原本只给 TP 通信用，TP=1 时没有通信是对的；但 MoE 的 All-to-All 也放在这两列（AICB 也是这样生成的）。
+
+两处都没有报错：第 1 处只写调试日志（`SimAI.log` 被禁用，见待处理问题），第 2 处是正常的空操作。
+
+### 4. 出错后果
+
+实测（T-RO51_128g，HPCC，每 GPU 16 MiB）：
+
+| 用例 | 修复前 | 修复后 |
+| --- | --- | --- |
+| `ALLTOALL_EP`，TP=1、EP=8 / 16 / 64 | 0 条流，`finished` | 896 / 1,920 / 8,064 条流（= 128 × (EP−1)），每个 GPU 发 (EP−1)/EP × 16 MiB，对端恰好是组内其余成员 |
+| `ALLGATHER_DP_EP`，TP=1、EP=8（DP_EP 组 16 GPU） | 130,048 条 16 KB 流，对端是 128 GPU 环上的邻居 | 1,920 条，组内环形，每个 GPU 发 15/16 × 16 MiB |
+| `REDUCESCATTER_DP_EP`，TP=1、EP=16（DP_EP 组 8 GPU） | 同上，130,048 条 | 896 条，每个 GPU 发 7/8 × 16 MiB |
+| 输入梯度列的 `ALLTOALL_EP`，TP=1、EP=16 | （未测，原因 2 同样适用） | 1,920 条，正确 |
+| TP>1 的 5 个用例（EP=8/16 的 All-to-All、DP_EP 的 AllGather/ReduceScatter、输入梯度列） | 正确 | 与修复前逐字节相同 |
+
+推导：任何 TP=1、EP>1 的 MoE 负载（DeepSeek-V3 训练、Megatron 的 TP1-EP 配置）在修复前都没有 All-to-All 流量，DP_EP 梯度同步的组和流量也错，迭代时间偏短、网络负载严重偏低。本项目此前没有用过 TP=1 的负载（S1、S2 都是 TP=8 或注入流），已有结果不受影响。
+
+### 5. 修改方案
+
+- SimCCL：TP=1 时把每个 rank 当作一个单独的“TP 组”放进 `AllTPGroups`，只用于拼 EP、DP_EP 组，不登记为真正的组（`AllGroups`、`GroupIndex` 不变）。于是 EP 组是连续的 EP 个 rank，DP_EP 组是间隔 EP 的 rank，与 Megatron 在 TP=1 时的划分一致。TP>1 时不进入新代码。只改编译使用的 v2.30；v2.20 有同样的问题但不编译，未改。
+- SimAI：TP=1 时，前向或输入梯度列的通信组是 EP 或 DP_EP 的，这一列改用权重梯度列的参与维度（TP=1 时是唯一的那个维度）。维度只决定是否建 phase，流量仍由 EP / DP_EP 组的流模型决定。TP 组的通信在 TP=1 时仍不发流（组只有一个 rank，本来就没有通信），已验证不卡住。TP>1 不进入新代码。
+- 仓库：SimCCL 原为上游子模块，按用户决定（2026-11-28）fork 为 `zy-potato/SimCCL-e2e`，分支 `e2e-main`；SimAI 的 `.gitmodules` 改为指向它。提交顺序变为 ns-3 / SimCCL → SimAI → 根仓库（`docs/git-guide.md`）。
+- 验证：修改前用 `tests/s3/platform.py l1 --save` 存 9 个用例的内容哈希，修改后 `--compare`：TP>1 的 4 个相同，TP=1 的 5 个按预期改变且功能检查全部通过；`determinism.py --compare` 三种 CC、1/8 线程与参考相同；`tests/s2/cc.py` 35/35、`net.py` 28/28。修改后的 13 个用例哈希存为 `SimAI-exp/tests/s3/l1-ref.txt`。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码（SimCCL src/mock/v2.30/MockNcclGroup.cc，构造函数）
+    std::map<int,GroupInfo> AllTPGroups;
+    for(auto it = AllGroups.begin();it!=AllGroups.end();it++){
+      if(it->second.type==TP){
+        AllTPGroups[it->second.group_index]=it->second;
+      }
+    }
+    if(_EP_size>1){
+```
+
+```cpp
+// 修复后
+    std::map<int,GroupInfo> AllTPGroups;
+    for(auto it = AllGroups.begin();it!=AllGroups.end();it++){
+      if(it->second.type==TP){
+        AllTPGroups[it->second.group_index]=it->second;
+      }
+    }
+    // FIX-019: with TP = 1 no TP group exists, so the EP and DP_EP groups below came out empty. Each rank then
+    // stands for its own TP group (used only to build EP and DP_EP; it is not registered as a group).
+    if(_TP_size == 1){
+      for(int r = 0; r < _ngpus; r++){
+        AllTPGroups[r] = GroupInfo(r, TP, 1, 1, {r}, {});
+      }
+    }
+    if(_EP_size>1){
+```
+
+```cpp
+// 原代码（SimAI Workload.cc，initialize_workload）
+      selected_involved_dimensions = general_involved_dimensions;
+    }
+    Layer* l = new Layer(
+```
+
+```cpp
+// 修复后
+      selected_involved_dimensions = general_involved_dimensions;
+    }
+    // FIX-019: with TP = 1 the forward and input-gradient columns involve no dimension, so an EP or DP_EP
+    // collective there never ran (no phase, no flow). It takes the data dimensions; its flows still come from
+    // the EP / DP_EP group. TP collectives with TP = 1 stay empty, and TP > 1 is unchanged.
+    if (model_parallel_npu_group == 1) {
+      auto ep_group = [](MockNccl::GroupType g) {
+        return g == MockNccl::GroupType::EP || g == MockNccl::GroupType::DP_EP;
+      };
+      if (ep_group(fp_group_type))
+        selected_involved_dimensions["fwd"] = selected_involved_dimensions["wg"];
+      if (ep_group(ig_group_type))
+        selected_involved_dimensions["ig"] = selected_involved_dimensions["wg"];
+    }
+    Layer* l = new Layer(
+```
+
+
+---
+
+## FIX-020 新增：注入流按依赖触发（`FLOW_FILE` 的 DAG 格式与屏障）；集合通信流的 sport 回绕时跳过注入流的端口
+
+> 状态：已完成 ｜ 仓库与提交：SimAI `待提交` ｜ 日期：2026-11-28 ｜ 验证：`SimAI-exp/tests/s3/dag.py`（见第 5 节）；旧格式结果不变（`determinism.py --compare`、`tests/s3/platform.py l1 --compare`、`tests/s2/cc.py`、`net.py`）
+
+### 1. 标题
+
+FIX-014 的注入流只能在固定时刻开始（开环）。推理负载中，解码的每一层要等所有对端的数据到齐、算完才能发下一批，KV Cache 传完请求才能开始解码；网络变慢时后续流应该推后，开环注入做不到，TPOT、TTFT 会失真。另有一个缺陷：集合通信流与注入流共用每对 GPU 的 16 位 sport 计数器，回绕后可能拿到注入流的端口，被当成注入流处理。
+
+### 2. 出错位置
+
+- 仓库：`SimAI`，`astra-sim-alibabacloud/astra-sim/network_frontend/ns3/`
+- `common.h` `SetupNetwork()`：读 `FLOW_FILE`（FIX-014 的格式）
+- `entry.h` `start_injected_flows()`、`qp_finish()`、`SendFlow()`（`uint32_t port = portNumber[src][dst]++`，`portNumber` 的值为 16 位）；`is_injected()` 只按 (sport, src, dst) 判断
+
+### 3. 出错原因
+
+1. 功能缺口：FIX-014 只移植了 HPCC 原版“按时刻开始”的流文件，没有流之间的依赖。
+2. 端口回绕：同一对 GPU 的流数（注入 + 集合通信）超过 65536 时，`portNumber` 回绕到注入流用过的端口，`qp_finish` 把这条集合通信流当成注入流，astra-sim 收不到完成通知。
+
+### 4. 出错后果
+
+- 功能缺口（推导）：推理负载只能开环注入，KV 传输或 All-to-All 被拥塞拖慢时，后续流仍按原时刻发出，TPOT 被低估、各层的流相互重叠，RC3 的核心指标不可信。
+- 端口回绕（实测，S3.2 L5）：0→8 注入 65536 条流后，同一对的 All-to-All 流拿到端口 10000，运行以 `incomplete` 结束；注入 65535 条时正常。不会静默。之前的实验每对 GPU 的流数远小于此，不受影响。
+
+### 5. 修改方案
+
+- `FLOW_FILE` 以 `DAG <n>` 开头时，每行为 `id src dst pg dport size start_s ndeps dep… delay_ns`（`id` 必须等于行号，依赖必须是前面的行）。有依赖的流在 max(`start_s`，最后一个依赖完成 + `delay_ns`) 开始；“完成”指发送端收到最后一个 ACK（与 `fct.txt` 的结束时刻相同）。`size` 为 0 且 `src = dst` 的行是该 GPU 上的**屏障**：不发数据，到开始时刻即算完成，用来表示“收齐输入 → 计算 → 发出”（一个计算等很多流、放行很多流，每条流只需一个依赖）。旧格式（第一行是流数）行为完全不变。
+- 所有注入流（含有依赖的）在建网时按文件顺序分配 sport（每对 GPU 从 10000 起，16 位），所以分析脚本能由文件顺序算出每条流的 sport，在 `fct.txt` 中找到它。有依赖的流到时用 `RdmaDriver::AddQueuePair` 直接建 QP（与 `RdmaClient::StartApplication` 相同的参数），不预先安装应用。
+- 确定性：依赖的记账只在子流**源 GPU 所在的 LP** 上做——父流完成（或屏障触发）时，用 `ScheduleWithContext(子流的 src, 0, …)` 把完成时刻交给子流的 LP，计数、计算开始时刻和启动都在那里进行。跨 LP 的消息在轮末按确定顺序投递（FIX-009 的原则），所以结果与线程数无关。
+- 端口回绕：`SendFlow` 分配 sport 时跳过本对 GPU 注入流占用的端口；65536 个端口全被注入流占用时报错退出（`no free sport`）。注入流的端口在建网时就确定，运行中只读。不注入流时这段代码不执行，结果不变。
+- 编写中的一个错误：第一版跳过端口的循环没有上限，端口全被占用时死循环（`dag.py` d4 的第一次运行卡住），已加上限和报错。
+
+验证（2026-11-28）：
+
+| 项目 | 结果 |
+| --- | --- |
+| 旧格式不变（D1） | `determinism.py --compare` 三种 CC、1/8 线程与参考相同；`tests/s3/platform.py l1 --compare` 13 个用例相同（最终二进制上各跑两次）；`tests/s2/cc.py` 35/35、`net.py` 28/28 |
+| 依赖语义（D2，T-RO51_128g，HPCC） | 链、扇入（取最晚的依赖）、扇出、释放时刻（`start_s` 晚于依赖时以它为准）、屏障（扇入后放行两条流、无依赖的定时屏障）：9 条依赖流的开始时刻与 max(`start_s`，最晚依赖完成 + 延迟) **逐纳秒相同**；11 条流都能按文件顺序推出的 sport 在 `fct.txt` 中找到 |
+| 确定性（D3） | 3000 条流的随机 DAG（70% 的流有 1–3 个依赖）：1 线程、8 线程、8 线程重跑，内容哈希都是 `aeacb203e8e628c9` |
+| 与集合通信同时运行、sport 可由文件顺序推出、回绕时跳过（D4） | 2000 条依赖流 + EP 8 的 All-to-All（896 条）都完成，2000 条注入流的 sport 全部符合预测；0→8 注入 65000 条（剩 536 个空闲端口）+ 600 次 All-to-All：集合通信流回绕后跳过注入流的端口，141,800 条流全部完成（修改前同类情形 `incomplete`）；注入 65536 条（端口全满）时，集合通信流需要端口即报 `no free sport` 退出 |
+| 输入错误 | 依赖指向后面（或自己）的行、`id` 不等于行号：都报错退出 |
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码（entry.h）
+void start_injected_flows() {
+  for (const InjectedFlow &f : injected_flows) {
+    /* 检查输入 */
+    uint16_t port = portNumber[f.src][f.dst]++;
+    injected_keys.insert(std::make_tuple((uint32_t)port, f.src, f.dst));
+    RdmaClientHelper clientHelper(...);
+    clientHelper.Install(n.Get(f.src)).Start(Seconds(f.start_s));
+  }
+  ...
+}
+// qp_finish：注入流只删除接收端 RxQp
+// SendFlow：
+  uint32_t port = portNumber[src][dst]++;
+```
+
+```cpp
+// 修复后（entry.h，节选）
+void dag_start(uint32_t i) {        // 子流的 LP 上：直接建 QP
+  rdma->AddQueuePair(f.src, f.dst, 0, f.size, f.pg, sip, dip, injected_ports[i], f.dport, win, rtt, noop, noop);
+}
+void dag_dep_done(uint32_t i, uint64_t done_ns) {   // 子流源 GPU 的 LP 上执行
+  dag_ready_ns[i] = std::max(dag_ready_ns[i], done_ns);
+  if (--dag_pending[i] > 0) return;
+  uint64_t start = std::max(start_s_ns, dag_ready_ns[i] + f.delay_ns);
+  Simulator::Schedule(NanoSeconds(start - now), is_barrier(f) ? &dag_barrier_fire : &dag_start, i);
+}
+void dag_barrier_fire(uint32_t i) {  // 屏障完成：通知各子流的 LP
+  for (uint32_t c : dag_children[i])
+    Simulator::ScheduleWithContext(injected_flows[c].src, Time(0), &dag_dep_done, c, now);
+}
+void start_injected_flows() {        // 所有流按文件顺序分配 sport；没有依赖的照旧安装 RdmaClient
+  ...
+}
+// qp_finish：注入流完成后
+    uint32_t i = injected_keys.at(std::make_tuple((uint32_t)q->sport, sid, did));
+    for (uint32_t c : dag_children[i])
+      Simulator::ScheduleWithContext(injected_flows[c].src, Time(0), &dag_dep_done, c, now);
+// SendFlow：
+  uint32_t port = portNumber[src][dst]++;
+  for (uint32_t tries = 0; !injected_keys.empty() && injected_keys.count({(uint16_t)port, src, dst}); tries++) {
+    if (tries == 65536) { std::cerr << "no free sport ..."; exit(-1); }
+    port = portNumber[src][dst]++;
+  }
+```
+
+---
+
 ## 待处理问题
 
 已发现、尚未修复的问题。修复时按模板转为正式的 `FIX-NNN` 条目。
@@ -1435,6 +1633,6 @@ void RdmaHw::ChangeRate(Ptr<RdmaQueuePair> qp, DataRate new_rate){
 | 数据流的 PG 写死为 3；交换机队列 1–7 只有轮询 | `entry.h` `SendFlow`、`broadcom-egress-queue.cc` | 内容三的网卡侧调度不受影响；“3 级队列”和“静态双优先级”基线做不了 | 随 FlowAttr 通道一起实现 |
 | NVLS 配跨服务器的 GPU 组时一条流都不发 | SimCCL / 前端 | 实测：`AS_NVLS_ENABLE=1`、16 GPU 组（2 台服务器）；现在返回 2 而不是假成功。8 GPU 组正常 | 用到时再查；实验不要这样配置 |
 | `SimAI.log` 写到 `/etc/astra-sim/`，目录不存在时日志被禁用 | `MockNcclLog.h` `LOG_PATH` | 只丢调试日志，不影响结果 | 需要调试日志时再改 |
-| **TP=1 时 EP 组、DP_EP 组为空，`*_EP`/`*_DP_EP` 通信静默出错**（2026-11-27，S3.2 发现） | SimCCL `src/mock/v2.30/MockNcclGroup.cc` 构造函数：EP 组和 DP_EP 组从 `AllTPGroups` 拼出，而 TP 组只在 `_TP_size > 1` 时建立；TP=1 时 `AllTPGroups` 为空 | 实测（T-RO51_128g，HPCC）：TP=1、EP=8 或 64 时 `ALLTOALL_EP` 16 MiB **一条流都不发**；TP=1、EP=8 时 `ALLGATHER_DP_EP` 16 MiB 落在一个 128 GPU 的组上（130,048 条 16 KB 流；应为 2 GPU 组）；两种情况运行都显示 `finished`。TP=8 时两者都正确（`ALLTOALL_EP` 896 条 2 MiB 流，同 rail 8 台服务器；DP_EP 组 2 GPU、128 条 8 MiB 流）。DeepSeek 式 MoE 训练（TP=1、EP 跨机）的 All-to-All 全部丢失 | 待用户决定修法（S3 停在 S3.2）。SimCCL 是上游子模块（aliyun/SimCCL，未 fork），编译时从 `SimCCL/src/mock/v2.30` 复制 |
 | ns-3 路径不仿真 PP（2026-11-27，S3 调查） | `Sys.cc` `mock_nccl_grobal_group_init()`、`mock_nccl_comms_init()` 写死 `PP_size = 1`；SimCCL 的 PP 组为空；`pp_comm` 只进结束时的解析报告 | `pp > 1` 的负载没有 PP 流量，且 DP 组按 `all_gpus/TP` 划分（比真实大 PP 倍） | 不修；S3 的生成器只产出 `pp: 1`（`docs/s3-workload.md` 第 2 节） |
 | 训练作业总是占满拓扑中的全部 GPU（G3，2026-11-27，S3 调查） | `AstraSimNetwork.cc` `main1()` 以拓扑的 GPU 数（`{gpu_num}`）建 `Sys` 和通信组，负载的 `all_gpus` 不起作用 | 训推混合（部分 GPU 训练）做不到 | S3.7 修改 |
+| **集合通信流乱序完成时负载卡死**（2026-11-28，S3.4 发现） | 推测在 SimAI `network_frontend/ns3/entry.h` `notify_receiver_receive_data()` / `AstraSimNetwork.cc` `sim_recv()`：按 (`tag_id`, src, dst) 匹配收到的数据，`tag_id` 由 `NcclFlowModel.cc` 用层号 × chunk 数 × 通道数 + … 算出；未被认领的到达只在 `receiver_pending_queue[(收, 发), tag]` 存一个 `flowTag`，同一 tag 再到达会覆盖 | 实测：TR-D（4 层、2 层、3 层）与 TR-M 在 T-ToR_128g 上 3 种 CC 都卡住（`incomplete`，1 层能完成）；T-RO51_128g 上同 rail 的 TR-D/TR-M 都能完成，但跨 rail（经 spine ECMP）的 `tr-m-nccl` 也卡住。卡住时网络中已无 QP，缺的流（如 TR-D 2 层时本地序号 4–7 的 DP 环共 6296 条）从未发出。单个集合通信、两个并发 RS 在 T-ToR 上都能完成。不静默（`incomplete`），但凡是集合通信流量走多条等价路径的实验（RC2 的 T-ToR、T-RO25、T-RO51 跨 rail）都可能卡死 | **待用户决定**（S3 停在 S3.4/S3.7 之间）。推荐：把接收匹配改为按流的身份（flow id）配对，或每个 (发, 收, tag) 保存一个先进先出的队列而不是一个槽，先逐流确认根因 |

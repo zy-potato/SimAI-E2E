@@ -19,8 +19,8 @@
 **只有新建实验时才手动建目录，且只建一次；结果目录都由运行器创建。**
 
 1. 复制 `experiments/p0-monitor-check/`，改目录名，并把 `spec.yaml` 的 `id` 改成相同的名字（两者不同时运行器会报错，防止复制后忘改）。
-2. 编辑 `spec.yaml`：路径相对于 `SimAI-exp/`；`conf_files` 是按顺序叠加的参数文件（spec 级和 case 级都可写，例如 case 里写 `conf_files: [configs/cc/hpcc.conf]`，T-HPN 再加 `configs/cc/hpcc-nic200g.conf`）；`conf` 是所有 case 共用的配置，每个 case 的 `conf` 覆盖它。合并顺序：`conf_template` < `conf_files` < spec 的 `conf` < case 的 `conf`。**每个 case 都必须带一个 CC 参数文件**，`base.conf` 里没有 CC 参数和 ECN 阈值；case 里也可以写 `topology`、`workload`、`env`、`threads`、`timeout_s`；`repeats: 5` 表示每个 case 跑 5 次。写错键名（比如 `seeds`）时运行器会报错。
-3. 提交代码（三层仓库都要干净），然后运行：
+2. 编辑 `spec.yaml`：路径相对于 `SimAI-exp/`；`conf_files` 是按顺序叠加的参数文件（spec 级和 case 级都可写，例如 case 里写 `conf_files: [configs/cc/hpcc.conf]`，T-HPN 再加 `configs/cc/hpcc-nic200g.conf`）；`conf` 是所有 case 共用的配置，每个 case 的 `conf` 覆盖它。合并顺序：`conf_template` < `conf_files` < spec 的 `conf` < case 的 `conf`。**每个 case 都必须带一个 CC 参数文件**，`base.conf` 里没有 CC 参数和 ECN 阈值；case 里也可以写 `topology`、`workload`、`flow_file`、`env`、`threads`、`timeout_s`；`flow_file`（可选）是注入流文件（FIX-014 的格式或 FIX-020 的 `DAG` 格式，如 `workloads/generators/infer_flows.py` 的输出），运行目录中的 `raw/flow.txt` 以符号链接指向它，SHA-256 记入 manifest，同一批次中它变了运行器会拒绝追加；`repeats: 5` 表示每个 case 跑 5 次。写错键名（比如 `seeds`）时运行器会报错。
+3. 提交代码（根仓库、SimAI、ns-3、SimCCL 都要干净），然后运行：
 
 ```bash
 python3 SimAI-exp/tools/run_experiment.py <exp-id>                 # 全部 case

@@ -45,15 +45,19 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 EXP_DIR = ROOT / "SimAI-exp"
 SIMULATOR = ROOT / "SimAI" / "bin" / "SimAI_simulator"
-REPOS = {"root": ROOT, "simai": ROOT / "SimAI", "ns3": ROOT / "SimAI" / "ns-3-alibabacloud"}
+REPOS = {"root": ROOT, "simai": ROOT / "SimAI", "ns3": ROOT / "SimAI" / "ns-3-alibabacloud",
+         "simccl": ROOT / "SimAI" / "SimCCL"}
 SOURCE_DIRS = [ROOT / "SimAI/astra-sim-alibabacloud/astra-sim/network_frontend/ns3",
+               ROOT / "SimAI/astra-sim-alibabacloud/astra-sim/workload",
+               ROOT / "SimAI/astra-sim-alibabacloud/astra-sim/system",
+               ROOT / "SimAI/SimCCL/src/mock/v2.30",
                ROOT / "SimAI/ns-3-alibabacloud/simulation/src/point-to-point/model"]
 MIN_FREE_BYTES = 5 * 1024 ** 3
 EXP_ID = re.compile(r"(p0|rc1|rc2|rc3|je)-[a-z0-9][a-z0-9_-]*")
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
-SPEC_KEYS = {"id", "topology", "workload", "conf_template", "conf_files", "threads", "timeout_s", "repeats", "env", "conf",
+SPEC_KEYS = {"id", "topology", "workload", "flow_file", "conf_template", "conf_files", "threads", "timeout_s", "repeats", "env", "conf",
              "cases"}
-CASE_KEYS = {"name", "topology", "workload", "conf_files", "threads", "timeout_s", "env", "conf"}
+CASE_KEYS = {"name", "topology", "workload", "flow_file", "conf_files", "threads", "timeout_s", "env", "conf"}
 # The runner owns these keys so that every run has the same file layout.
 OUTPUT_KEYS = {
     "FLOW_FILE": "flow.txt",
@@ -217,9 +221,9 @@ def batch_conflicts(batch, runs, exp_id, spec, tag, simulator, replaced):
                 conflicts.append(f"{where}: case {r.case['name']} has different settings now")
             if same_case and old.get("conf_inputs_sha256") != r.conf_inputs:
                 conflicts.append(f"{where}: the conf template or conf_files of case {r.case['name']} changed")
-            for key, value in (("topology", r.topology), ("workload", r.workload)):
+            for key, value in (("topology", r.topology), ("workload", r.workload), ("flow_file", r.flow_file)):
                 overridden = key in old.get("case_settings", {}) or key in r.case
-                if (same_case or not overridden) and old.get(f"{key}_sha256") != sha256(value):
+                if (same_case or not overridden) and old.get(f"{key}_sha256") != (sha256(value) if value else None):
                     conflicts.append(f"{where}: {key} file differs from the one used by {r.case['name']}")
     return list(dict.fromkeys(conflicts))
 
@@ -275,6 +279,9 @@ class Run:
         self.conf_path = self.dir / "run.conf"
         self.topology = resolve_input(case.get("topology", spec.get("topology", "")), "topology")
         self.workload = resolve_input(case.get("workload", spec.get("workload", "")), "workload")
+        # Optional injected flows (FIX-014/020), e.g. inference traffic from workloads/generators/infer_flows.py
+        flow_file = case.get("flow_file", spec.get("flow_file"))
+        self.flow_file = resolve_input(flow_file, "flow_file") if flow_file else None
         self.env = {str(k): str(v) for k, v in {**spec.get("env", {}), **case.get("env", {})}.items()}
         self.threads = int(case.get("threads", spec.get("threads", 1)))
         self.timeout = int(case.get("timeout_s", spec.get("timeout_s", 3600)))
@@ -286,7 +293,10 @@ class Run:
         except FileExistsError:
             die(f"{self.dir} appeared while preparing; nothing in it was changed")
         (self.raw / "monitor").mkdir(parents=True)
-        (self.raw / "flow.txt").write_text("0\n")
+        if self.flow_file:     # linked, not copied (inference flow files reach 100+ MB); its hash is in the manifest
+            (self.raw / "flow.txt").symlink_to(self.flow_file)
+        else:
+            (self.raw / "flow.txt").write_text("0\n")
         (self.raw / "trace.txt").write_text("0\n")
         self.conf_path.write_text(self.conf_text)
         spec = self.spec
@@ -300,6 +310,8 @@ class Run:
             "allow_dirty": self.args.allow_dirty, "repos": self.repos,
             "simulator_sha256": simulator_sha256(self.simulator), "topology_sha256": sha256(self.topology),
             "workload_sha256": sha256(self.workload), "conf_template_sha256": self.conf_template_sha,
+            "flow_file": str(self.flow_file) if self.flow_file else None,
+            "flow_file_sha256": sha256(self.flow_file) if self.flow_file else None,
             "conf_inputs_sha256": self.conf_inputs,
             "spec": spec, "case_settings": self.case,
         }

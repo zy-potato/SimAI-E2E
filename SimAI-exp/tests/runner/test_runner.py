@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for SimAI-exp/tools/run_experiment.py (137 checks, about 3 minutes).
+"""Regression tests for SimAI-exp/tools/run_experiment.py (144 checks, about 3 minutes).
 
     python3 SimAI-exp/tests/runner/test_runner.py
 
@@ -126,6 +126,30 @@ e.spec["conf_files"] = str(e.d/"cc.conf"); r = e.run("--tag", "c")
 check("conf_files that is not a list refused", r.returncode != 0 and "list" in r.stderr and e.tree() == before, r.stderr)
 e.spec["conf_files"] = [str(e.d/"missing.conf")]; r = e.run("--tag", "d")
 check("missing conf file refused", r.returncode != 0 and "not found" in r.stderr and e.tree() == before, r.stderr)
+
+# ---- flow_file: injected flows (FIX-014/020) are linked into raw/ and hashed into the manifest
+e = Env("p0-f")
+(e.d/"flows.txt").write_text("DAG 1\n0 0 8 3 100 4096 0 0 0\n")
+e.spec["flow_file"] = str(e.d/"flows.txt")
+e.spec["cases"].append({"name": "own", "conf": {"CC_MODE": 3}, "flow_file": str(e.d/"own.txt")})
+(e.d/"own.txt").write_text("1\n0 8 3 100 4096 0\n")
+r = e.run()
+lnk = e.b("202611/1102-p0-f/dcqcn/s1/raw/flow.txt")
+m = json.loads(e.b("202611/1102-p0-f/dcqcn/s1/manifest.json").read_text())
+check("flow_file is linked into raw/flow.txt", r.returncode == 0 and lnk.is_symlink() and lnk.resolve() == (e.d/"flows.txt").resolve(), r.stderr)
+check("manifest records flow_file and its hash", m.get("flow_file") == str(e.d/"flows.txt") and
+      m.get("flow_file_sha256") == hashlib.sha256((e.d/"flows.txt").read_bytes()).hexdigest(), str(m.get("flow_file")))
+check("a case's flow_file overrides the spec's", e.b("202611/1102-p0-f/own/s1/raw/flow.txt").resolve() == (e.d/"own.txt").resolve())
+(e.d/"flows.txt").write_text("DAG 1\n0 0 9 3 100 4096 0 0 0\n"); r = e.run("--only", "dcqcn", "--repeats", "2-2")
+check("changed flow_file refused", r.returncode != 0 and "flow_file file" in r.stderr and not e.b("202611/1102-p0-f/dcqcn/s2").exists(), r.stderr)
+(e.d/"flows.txt").write_text("DAG 1\n0 0 8 3 100 4096 0 0 0\n"); r = e.run("--only", "dcqcn", "--repeats", "2-2")
+check("unchanged flow_file can add repeats", r.returncode == 0 and e.b("202611/1102-p0-f/dcqcn/s2").is_dir(), r.stderr)
+e.spec["flow_file"] = str(e.d/"missing.txt"); r = e.run("--tag", "m")
+check("missing flow_file refused", r.returncode != 0 and "not found" in r.stderr, r.stderr)
+e = Env("p0-g"); r = e.run()
+m = json.loads(e.b("202611/1102-p0-g/dcqcn/s1/manifest.json").read_text())
+f = e.b("202611/1102-p0-g/dcqcn/s1/raw/flow.txt")
+check("without flow_file: an empty flow.txt and no hash", not f.is_symlink() and f.read_text() == "0\n" and m.get("flow_file_sha256") is None)
 
 # ---- tag
 e = Env("p0-x"); e.run(); before = e.tree()

@@ -1,6 +1,6 @@
 # Git 操作规范
 
-> 本项目由三层仓库嵌套组成。几乎所有 git 事故都出在“改了内层、忘了外层”或“在 detached HEAD 上提交”。照着下面的场景操作即可。
+> 本项目由三层仓库嵌套组成（SimAI 下有两个自己 fork 的子模块：ns-3 和 SimCCL）。几乎所有 git 事故都出在“改了内层、忘了外层”或“在 detached HEAD 上提交”。照着下面的场景操作即可。
 > 配套文档：[research-plan.md §3、§5](research-plan.md)。
 
 ---
@@ -14,7 +14,9 @@ network-sim/                         根仓库 → zy-potato/SimAI-E2E          
     ├── astra-sim-alibabacloud/      ← 系统层与 ns3 前端（entry.h / common.h 等）
     ├── ns-3-alibabacloud/           嵌套子模块 → zy-potato/ns-3-alibabacloud-e2e  分支 e2e-main
     │                                ← 网络层算法（rdma-hw / qbb-net-device / switch-node …）
-    ├── aicb/  SimCCL/  SimAI-CLEM/  子模块 → aliyun 上游，固定 commit，不修改
+    ├── SimCCL/                      子模块 → zy-potato/SimCCL-e2e        分支 e2e-main（2026-11-28 起，FIX-019）
+    │                                ← NCCL 通信组与流模型（src/mock/v2.30，编译时复制进 ns-3）
+    ├── aicb/  SimAI-CLEM/           子模块 → aliyun 上游，固定 commit，不修改
     └── ...
 ```
 
@@ -26,6 +28,8 @@ network-sim/                         根仓库 → zy-potato/SimAI-E2E          
 | `SimAI/ns-3-alibabacloud/` | `e2e` | zy-potato/ns-3-alibabacloud-e2e | 日常 push（`e2e-main`） |
 | `SimAI/ns-3-alibabacloud/` | `fork` | zy-potato/ns-3-alibabacloud | 只用于给上游提 PR 的分支 |
 | `SimAI/ns-3-alibabacloud/` | `upstream` | aliyun/ns-3-alibabacloud | 只 fetch，push 已禁用 |
+| `SimAI/SimCCL/` | `e2e` | zy-potato/SimCCL-e2e | 日常 push（`e2e-main`） |
+| `SimAI/SimCCL/` | `upstream` | aliyun/SimCCL | 只 fetch，push 已禁用 |
 
 **核心概念：子模块指针。** 外层仓库记录的不是内层的文件，而是内层的**某个 commit ID**。
 所以内层提交后，外层会显示 `modified: SimAI (new commits)`，需要在外层再提交一次“指针更新”。
@@ -42,12 +46,13 @@ cd network-sim
 # 子模块默认处于 detached HEAD，先切到工作分支
 git -C SimAI checkout e2e-main
 git -C SimAI/ns-3-alibabacloud checkout e2e-main
+git -C SimAI/SimCCL checkout e2e-main
 
 # 让本地子模块 URL 与 .gitmodules 保持一致（.gitmodules 改过 URL 后也要执行）
 git submodule sync --recursive
 
 # 三个仓库都设置以下选项（本机已设置好）
-for r in . SimAI SimAI/ns-3-alibabacloud; do
+for r in . SimAI SimAI/ns-3-alibabacloud SimAI/SimCCL; do
   git -C $r config push.recurseSubmodules check   # 内层没 push 时，阻止外层 push
   git -C $r config status.submoduleSummary true   # status 中显示子模块新增了哪些提交
   git -C $r config diff.submodule log             # diff 中显示子模块的提交日志
@@ -161,9 +166,13 @@ git -C SimAI checkout e2e-main && git -C SimAI pull
 git -C SimAI/ns-3-alibabacloud checkout e2e-main && git -C SimAI/ns-3-alibabacloud pull
 ```
 
-### 场景 H：需要修改 aicb / SimCCL
+### 场景 C'：改 SimCCL（通信组、流模型）
 
-不要直接在 aliyun 子模块里提交（你没有 push 权限，提交只会留在本地）。步骤：
+与场景 C 相同，只是内层换成 `SimAI/SimCCL`、remote 为 `e2e`：`git push e2e e2e-main` → SimAI 中 `git add SimCCL` 提交指针并 push → 根仓库提交 SimAI 指针。SimCCL 与 ns-3 同时改时，SimAI 的一个提交同时更新两个指针。
+
+### 场景 H：需要修改 aicb
+
+SimCCL 已按下面的步骤 fork（2026-11-28）。不要直接在 aliyun 子模块里提交（你没有 push 权限，提交只会留在本地）。步骤：
 
 1. 在 GitHub 上 fork，例如 zy-potato/SimCCL-e2e；
 2. `git -C SimAI submodule set-url SimCCL https://github.com/zy-potato/SimCCL-e2e.git`，并在 `.gitmodules` 中加上 `branch = e2e-main`；
@@ -222,7 +231,7 @@ scope 取 `rc1` / `rc2` / `rc3` / `infra` / `exp` / `runs` / `docs` / `submodule
 
 ### push 前
 
-- [ ] 按 ns-3 → SimAI → 根仓库的顺序 push（`push.recurseSubmodules check` 会拦住顺序错误）
+- [ ] 按 ns-3 / SimCCL → SimAI → 根仓库的顺序 push（`push.recurseSubmodules check` 会拦住顺序错误）
 
 ### 正式实验前
 
