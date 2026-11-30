@@ -5,18 +5,15 @@
 
 ## 1. 一句话状态
 
-**S3 暂停：发现平台错误 F10，等用户决定修法（2026-11-28）。** 集合通信流经过多条等价路径（ECMP）、同一对 GPU 之间的流乱序完成时，SimAI 的集合通信会卡死（不静默，`incomplete`）：TR-D/TR-M 在 T-ToR_128g 上 3 种 CC 全部卡住，T-RO51 上跨 rail 的 `tr-m-nccl` 也卡住；同 rail（单路径）都能完成。推测根因在前端接收匹配（按 `tag_id` 配对、未认领的到达只存一个 `flowTag`），未逐流确认。直接影响 RC2。其余：S3.1–S3.3、S3.5、S3.6 完成；S3.4 在 T-RO51 上 3 种 CC 全部通过；S3.7 的 FIX-021 已改未编译；FIX-019/020 已验证（未提交）；HPCC 多跳利用率约 0.90 是基线固有行为（`s2-network.md` 7.8）。详见 [docs/s3-workload.md](docs/s3-workload.md) 的 F10 与 7.4 节。
+**S3 收尾中（2026-11-30）：F10 已逐流确认根因并修复，S3.1–S3.7 完成，S3.8 只剩训练回归矩阵在跑。** F10 是两个独立的平台错误：① astra-sim 默认 LIFO 调度使同一通信组的 rank 以不同顺序执行集合通信，多路径下互等卡死（FIX-022，改 FIFO）；② NVSwitch 从不发 PFC，NVLink incast 时丢包卡死（FIX-024，ns-3）；另 FIX-023（PFC headroom 计入包长）、FIX-021（作业只占部分 GPU）。最初推测的“接收匹配单槽覆盖”经埋点否定。回归：确定性参考、L1 13 个用例逐字节不变，platform 75/75，S2 35/35、28/28，dag 20/20，mixed 8/8，运行器 144/144。观察：MX-shared 下训练窗口慢 5 倍（共用网卡时与 Decode 扇入、KV 大流争用，RC3 的研究对象）。详见 [docs/s3-workload.md](docs/s3-workload.md) 第 7 节。
 
 ## 2. 提交状态
 
 - 已推送（2026-11-27，S2 全部改动）：ns-3 `2e4b5d4`（FIX-018），SimAI `c10ca9c`（FIX-015/016/017 与 ns-3 指针），根仓库 `a3a48d4`。
 - FIX-015 至 FIX-018 的 commit ID 与 S3 已定事项已提交（根仓库 `97d5886`）。
 - S3 开工的文档已提交（根仓库 `5ed4a76`）。
-- **未提交（2026-11-28）**，提交顺序 SimCCL → SimAI → 根仓库，命令见会话末尾：
-  - SimCCL（本地分支 `e2e-main`，remote `e2e` → zy-potato/SimCCL-e2e，**GitHub 仓库需用户先建空仓库**）：`src/mock/v2.30/MockNcclGroup.cc`（FIX-019）。
-  - SimAI：`.gitmodules`、`astra-sim/workload/Workload.cc`（FIX-019）；`network_frontend/ns3/common.h`、`entry.h`（FIX-020）；`network_frontend/ns3/AstraSimNetwork.cc`（FIX-021）。
-  - 根仓库：`docs/`（s3-workload、simai-fixes FIX-019/020、s2-network 7.8、git-guide）、`CLAUDE.md`、`SimAI-exp/`（README、`tools/run_experiment.py` 的 SimCCL 检查与 `flow_file`、`tests/simlib.py`、`tests/s3/*`、`tests/s2/hpcc_int_sync.py`、`tests/runner/test_runner.py`、`workloads/generators/*`、`workloads/generated/s3-train/`、`workloads/traces/azure-llm-2023/`）、`SimAI-runs/analysis/{metrics,infer_metrics}.py`、本文件。
-- git 推送走代理 `http://127.0.0.1:27890`（FlClash，`~/.gitconfig` 的 `http.proxy`）。
+- 已提交（用户，2026-11-28/30）：SimCCL `c5a5538`（FIX-019），SimAI `6ec7803`（FIX-019）、`1b733b7`（FIX-020），根仓库 `20272f8`。
+- **未提交（2026-11-30）**：ns-3 `nvswitch-node.{h,cc}`（FIX-024）；SimAI `network_frontend/ns3/AstraSimNetwork.cc`（FIX-021、FIX-022）、`common.h`（FIX-023）与 ns-3 指针；根仓库 `docs/`（s3-workload、simai-fixes FIX-021–024、scenario-plan）、`HANDOFF.md`、`SimAI-exp/tests/s3/train.py`（加 tr-m-nccl）。提交命令见会话末尾。
 
 ## 3. 平台状态（相对课题实验）
 
@@ -80,10 +77,9 @@
 
 ## 5. 下一步（下次会话从这里开始）
 
-1. **等用户决定 F10 的修法**（第 6 节）。定了以后：先在编译副本里临时埋点，逐流确认根因（记录每次接收匹配的 tag、flow id、到达顺序），再改；回归：`determinism.py --compare`、`platform.py l1 --compare`、S2 `cc.py`/`net.py`、`dag.py`、T-RO51 上的训练结果逐字节不变；T-ToR 与 `tr-m-nccl` 能跑完；然后重跑 `train.py run --cc hpcc,dcqcn,timely --topo T-RO51_128g,T-ToR_128g`。
-2. 编译 FIX-021（`AstraSimNetwork.cc`，已改），验证 `platform.py l4`、`tests/s3/mixed.py`（M1–M3），登记 FIX-021。可以与 1 一起编译，验证分开看。
-3. S3.8：指标汇总、资源估算表、全部回归、更新 `scenario-plan.md`（G1/G2/G3 状态，G9 推到 S4）；用户提交后填 commit ID。
-4. 写论文时说明：TIMELY/DCQCN 参数未随 400G 缩放（`s2-network.md` 7.6）；HPCC 多跳利用率约 0.90（7.8）。
+1. 若训练回归矩阵（`tests/s3/train.py run --cc hpcc,dcqcn,timely --topo T-RO51_128g,T-ToR_128g`，含 `tr-m-nccl`，约 3 小时）没跑完或结果未填入 `s3-workload.md` 7.4 节，重跑并填入；用户提交后把 FIX-021–024 的 commit ID 填回 `simai-fixes.md`。
+2. 进入 S4（其余基线，`scenario-plan.md` 第 5 节）：RC2 的持久 QP / 固定 sport（G4）、静态多 QP、G9 放置；RC3 的多优先级（G5）等。G10（逐包喷洒）是否做仍待用户决定。
+3. 写论文时说明：TIMELY/DCQCN 参数未随 400G 缩放（`s2-network.md` 7.6）；HPCC 多跳利用率约 0.90（7.8）；集合通信按发起顺序（FIFO）执行（FIX-022）。
 
 ## 5.1 S3 的已定事项（用户 2026-11-27）
 
@@ -95,7 +91,6 @@
 
 | 事项 | 由谁定 | 说明 |
 | --- | --- | --- |
-| **F10 怎么修**（ECMP 乱序完成时集合通信卡死） | 用户 | 推荐：先逐流确认根因，再把前端的接收匹配改为按流的身份配对（或每个 (发, 收, tag) 一个先进先出队列）；只改 SimAI 前端（`entry.h`、`AstraSimNetwork.cc`），单路径下结果应逐字节不变。不修的话 RC2 的多路径实验无法进行 |
 | 交换机逐包喷洒（G10）是否做 | 用户 | 作为 RC2 的参考上界，需要网卡乱序接收，工作量不小 |
 
 ## 7. 环境备忘
@@ -107,6 +102,7 @@
 
 ## 8. 会话日志（新的在上）
 
+- **2026-11-30（F10 修复，S3 收尾）**：用户决定按推荐逐流确认 F10 根因再修。埋点否定了“接收匹配单槽覆盖”的推测；stream 启动顺序埋点确认原因 ①（LIFO 使 rank 间执行顺序不一致）→ FIX-022；`tr-m-nccl` 仍卡，查到 NVSwitch 丢包、从不发 PFC → FIX-023（headroom）、FIX-024（ns-3）。每次埋点测完撤回并核对哈希恢复。编译并验证 FIX-021，mixed 8/8；MX-shared 训练慢 5 倍，分析为真实争用。写 `metrics.py` 资源表、S3.7/S3.8 文档、更新 scenario-plan。
 - **2026-11-28（S3.4 矩阵，停）**：T-RO51 上 TR-D/TR-M × 3 CC 全部通过；T-ToR 上全部卡住。二分与对比定位为 F10（集合通信流走 ECMP 多路径、乱序完成时卡死；T-RO51 跨 rail 的 `tr-m-nccl` 也卡住），按用户要求停下。
 - **2026-11-28（S3.3–S3.8，自主）**：S3.3 计算时间模型（FLOPs 与 NeMo 一致到 0.05%，效率 0.43/0.438）；S3.4 自写训练生成器（TR-D Llama3-70B TP8×DP，TR-M DeepSeek-V3 一个 PP stage、DeepEP 式 All-to-All），HPCC/T-RO51 上每 GPU 网络字节与理论逐字节相同；S3.5 FIX-020（DAG 与屏障，D1–D4 20/20；我写的端口跳过循环第一版无上限导致死循环，已修）；S3.6 Azure 轨迹 + 推理生成器 + 指标，I1–I4 通过，I3 首次失败追查出 HPCC 多跳利用率 0.90 的基线行为；运行器加 `flow_file`（144/144）；S3.7 FIX-021 已改待编译；S3.8 `metrics.py`。
 - **2026-11-28（S3.2，FIX-019）**：用户决定 fork SimCCL。修复 F9 时发现第二个原因（TP=1 时前向/输入梯度列无参与维度，只修 SimCCL 后 All-to-All 仍为 0 条流），两处都改；新增 `tests/s3/platform.py` L1（13 个用例、修改前后哈希对比），更正上次记录的 DP_EP 组大小（TP=1、EP=8 时应为 16 GPU，不是 2）。运行器加 SimCCL 仓库检查和更多源码目录的过期检查。观察：TP=1 的 EP 组跨 rail，All-to-All 比线速慢 2–2.6 倍（ECMP），真实 DeepEP 走同 rail + NVLink 转发，S3.4 决定建模方式。

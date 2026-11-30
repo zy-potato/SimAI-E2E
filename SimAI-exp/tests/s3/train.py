@@ -6,9 +6,11 @@
 t1: static checks, no simulation: every collective in the generated workloads has the size its formula gives,
     and the per-layer TP (SP AllGather/ReduceScatter) and EP (All-to-All, nccl mode) sizes follow AICB's formulas
     (2*s*h and 2*s*h*topk; the AICB value for the nccl case was taken from a run in ~/venvs/aicb-cpu, 7.1 of the doc).
-run: T2-T4 on ns-3 for TR-D (4 layers) and TR-M (2 layers) on 128 GPUs: the run finishes without drops, each
-    GPU sends over the network exactly the bytes the generator's manifest gives (and over NVLink, for TR-D), the
-    window time is of the order of the analytic estimate, and memory/time are recorded.
+run: T2-T4 on ns-3 for TR-D (4 layers), TR-M (2 layers) and TR-M with NCCL All-to-All (cross-rail, through
+    ECMP; the regression case of F10 / FIX-022, FIX-023) on 128 GPUs: the run finishes without drops, each GPU sends
+    over the network exactly the bytes the generator's manifest gives (and over NVLink, for TR-D; for the NCCL
+    variant the network bytes of the 128-GPU ring are uneven across GPUs, so the total is compared), the window
+    time is of the order of the analytic estimate, and memory/time are recorded.
 Analytic estimate: compute time of all lines + the blocking collectives at line rate (network bytes / NIC rate,
 NVLink bytes / NVLink rate, whichever is larger) + the gradient collectives of the last line of the backward pass,
 which nothing overlaps. The simulated time must lie between 0.9 and 1.5 times this estimate (same order; the
@@ -80,8 +82,8 @@ def estimate(man):
 
 
 def run(out, ccs, topos):
-    for scenario in ("tr-d", "tr-m"):
-        d, man = generate(out, scenario)
+    for scenario, extra in (("tr-d", ()), ("tr-m", ()), ("tr-m-nccl", ("--a2a", "nccl"))):
+        d, man = generate(out, scenario.replace("-nccl", ""), *extra)
         compute, blocking, tail = estimate(man)
         est = compute + blocking + tail
         for topo in topos:
@@ -95,11 +97,17 @@ def run(out, ccs, topos):
                 check(f"T2 {name} finished, no drop", r["rc"] == 0 and r["meta"].get("status") == "finished" and not r["dropped"],
                       f"{r['wall']:.0f} s, {r['rss_kb'] // 1024} MB, {len(r['fct'])} flows")
                 want = man["totals"]["net_bytes_per_gpu"]
-                check(f"T2 {name} network bytes per GPU = manifest ({want})", set(net.values()) == {want} and len(net) == 128,
-                      f"{sorted(set(net.values()))[:3]}")
                 want_nv = man["totals"]["nvlink_bytes_per_gpu"]
-                check(f"T2 {name} NVLink bytes per GPU = manifest ({want_nv})",
-                      (set(nv.values()) == {want_nv} and len(nv) == 128) if want_nv else not nv, f"{sorted(set(nv.values()))[:3]}")
+                if extra:
+                    check(f"T2 {name} total network bytes = 128 x manifest ({128 * want})", sum(net.values()) == 128 * want,
+                          f"{sum(net.values())}")
+                    check(f"T2 {name} total NVLink bytes = 128 x manifest ({128 * want_nv})", sum(nv.values()) == 128 * want_nv,
+                          f"{sum(nv.values())}")
+                else:
+                    check(f"T2 {name} network bytes per GPU = manifest ({want})", set(net.values()) == {want} and len(net) == 128,
+                          f"{sorted(set(net.values()))[:3]}")
+                    check(f"T2 {name} NVLink bytes per GPU = manifest ({want_nv})",
+                          (set(nv.values()) == {want_nv} and len(nv) == 128) if want_nv else not nv, f"{sorted(set(nv.values()))[:3]}")
                 check(f"T3 {name} window {end / 1e6:.2f} ms vs estimate {est / 1e6:.2f} ms "
                       f"(compute {compute / 1e6:.2f} + blocking comm {blocking / 1e6:.2f} + last gradients {tail / 1e6:.2f})",
                       0.9 <= end / est <= 1.5, f"ratio {end / est:.3f}")

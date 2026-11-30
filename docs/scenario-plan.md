@@ -70,7 +70,7 @@
 | **TR-M** | MoE（Qwen3-MoE / DeepSeek 类） | EP 跨机（16～64）、TP=1～8、DP | EP All-to-All（多条中等流，跨 rail）；热点专家形成 Incast | 问题一（同步 Incast → PFC）；问题二（跨 rail 流量） |
 | TR-μ | 微基准 | — | N 打 1 Incast；置换流量（每台发给另一台）；k 条大流共享 m 条路径（balls-into-bins 对照）；Ring AllReduce | 平台与基线验证、机制分析、参数扫描 |
 
-负载来源：AICB 的 `SimAI_training_workload_generator`（Megatron、DeepSeek，MoE 用 `moe_enable` 和 EP 参数）。层数可以减少，每层的通信模式不变。
+负载来源（S3 定稿，见 [s3-workload.md](s3-workload.md)）：自写生成器 `SimAI-exp/workloads/generators/train_workload.py` 按公开模型结构与 Megatron/DeepEP 的通信方式直接写出 SimAI 负载（AICB 不开 aiob 时有多处不符，只作对照）；计算时间按 FLOPs × H100 峰值 × 公开 MFU。TR-D 定为 Llama 3 70B、TP 8 × DP（ns-3 路径不仿真 PP）；TR-M 定为 DeepSeek-V3 的 MoE 层在 128 GPU 上（其训练的一个 PP stage），All-to-All 按 DeepEP。只仿真最后一个微批（窗口），层数可调，每层通信量与完整模型相同。
 
 ### 4.2 推理（PD 分离）
 
@@ -83,7 +83,7 @@
 - Decode 小流：DeepSeek-V3 隐藏维 7168，top-8 专家，FP8 dispatch 每个 token 每个专家约 7 KB；每步每个 GPU 发往每个对端为 KB～数十 KB。
 - 问题三的触发条件：KV Cache 大流与 Decode 小流共用网卡或交换机出口队列。PD 分离时它们在 Decode 节点的接收侧 ToR 出口和网卡上相遇；发送侧网卡共用需要训推混合共用网卡的场景。
 - 指标：TTFT（含 KV 传输）、TPOT（每步通信时间）及 P99。
-- AICB 的推理负载只能给 SimAI-Analytical 用（AICB README 明确说明），ns-3 包级仿真必须用 G1 的流级驱动。
+- AICB 的推理负载只能给 SimAI-Analytical 用（AICB README 明确说明），ns-3 包级仿真用 G1 的流级驱动：`SimAI-exp/workloads/generators/infer_flows.py` 生成依赖驱动的流文件（FIX-020），请求长度取 Azure LLM inference trace 2023，Decode 按 DeepSeek 推理系统的双微批与 DeepEP 低时延内核建模（S3.6）。
 
 ### 4.3 训推混合
 
@@ -109,7 +109,7 @@
 | --- | --- | --- |
 | **S1 拓扑定型**（已完成，2026-11-25） | 生成 3.1 节四类拓扑的 128/256/512 版本，放入 `SimAI-exp/topo/` | 结构核对（链路数、带宽、上下行比）；路由核对（任意两 GPU 可达，各层 ECMP 扇出等于设计值）；单流跑满线速，基础 RTT 与计算值一致 |
 | **S2 网络与 CC 基线**（**完成** 2026-11-27，见 [s2-network.md](s2-network.md)） | 在 TR-μ 微基准上跑通 DCQCN、TIMELY、HPCC（用户决定只用这三种，用 HPCC 仿真器的实现和 `run.py` 参数；DCTCP、HPCC-PINT 不作基线） | 单流线速；两流公平收敛；N 打 1 Incast 的队列增长与 PFC 触发与理论计算一致；置换流量下 ECMP 冲突与 balls-into-bins 模型一致；各 CC 的典型行为成立（如 HPCC 队列接近零、DCQCN 收敛）；无卡死；多 SEED 可复现 |
-| **S3 负载** | 训练：AICB 环境，生成 TR-D、TR-M；推理：流级驱动（G1）生成 IN；训推混合：两个作业同时运行（G3） | 每种负载的流数、字节数与理论值一致；训练迭代时间与分析值同量级；All-to-All、PP 在 ns-3 上跑通；资源估算与实测一致 |
+| **S3 负载**（完成 2026-11-30，见 [s3-workload.md](s3-workload.md)） | 训练：AICB 环境，生成 TR-D、TR-M；推理：流级驱动（G1）生成 IN；训推混合：两个作业同时运行（G3） | 每种负载的流数、字节数与理论值一致；训练迭代时间与分析值同量级；All-to-All、PP 在 ns-3 上跑通；资源估算与实测一致 |
 | **S4 其余基线** | RC2：ECMP、静态多 QP（QP 扩展）、持久 QP/固定 sport（G4），交换机逐包喷洒作参考（G10）；RC3：网卡默认轮转、静态双优先级（G5）、框架层调度（ByteScheduler 式）、coflow 排序（Sincronia 式） | 每个基线有独立的功能测试，在 TR-μ 上行为符合其设计 |
 | **S5 问题复现** | 在第 4 节的场景上用基线复现问题一、二、三 | 三个问题的图可以一键复现，进入 RC1 |
 
@@ -117,15 +117,15 @@
 
 | 编号 | 缺口 | 阶段 | 现状 |
 | --- | --- | --- | --- |
-| G1 | 流级负载驱动：按请求轨迹生成 KV Cache、Decode All-to-All、Incast 流，并能与训练负载同时运行 | S3 | 底层已完成：FIX-014 可按 `FLOW_FILE` 在指定时刻注入点对点流，并与集合通信负载同时运行。未做：按请求轨迹生成流文件的脚本；流的类别、优先级字段（与 G5 一起）；按类别统计 TTFT/TPOT |
-| G2 | AICB 训练负载：本机缺 `torch`；DeepSeek/Qwen3-MoE 负载与 All-to-All 在 ns-3 后端未验证（SimCCL v2.30 有 All-to-All 流模型） | S3 | 未验证 |
-| G3 | 只在部分 GPU 上跑一个作业（混合配比）：`all_gpus` 小于拓扑 GPU 数时是否支持 | S3 | 未验证 |
+| G1 | 流级负载驱动：按请求轨迹生成 KV Cache、Decode All-to-All、Incast 流，并能与训练负载同时运行 | S3 | **完成**：FIX-014 注入流 + FIX-020 依赖驱动（DAG 与屏障）；`infer_flows.py`、`SimAI-runs/analysis/infer_metrics.py`（TTFT/TPOT）；流类别在生成器的 `flows.csv` 中，sport 可由文件顺序推出。优先级字段（pg）随 G5 在 S4 做 |
+| G2 | 训练负载与 All-to-All 在 ns-3 上 | S3 | **完成**：自写生成器（TR-D、TR-M），TP=1 的 EP 组修复（FIX-019），多路径/NVLink incast 卡死修复（FIX-022、FIX-024）；每 GPU 网络字节与理论逐字节相同 |
+| G3 | 只在部分 GPU 上跑一个作业（混合配比） | S3 | **完成**：FIX-021，作业占前 all_gpus 个 GPU，其余 GPU 只承载注入流（推理） |
 | G4 | 持久 QP / 每连接固定 sport（现在每条流 sport 递增，“冲突逐轮重复”无法如实复现） | S4 | 未开始 |
 | G5 | FlowAttr 通道；多优先级（pg 来自流属性，网卡按优先级调度） | S4 | 未开始 |
 | G6 | 拓扑参数集固化 | S1 | 已完成：`SimAI-exp/topo/s1/`，验证结果见 [s1-topology.md](s1-topology.md) 第 6 节 |
 | G7 | 仿真时长与速度：包级仿真每次只覆盖几毫秒（16 GPU 约 2–7 ms 仿真时间耗时 15 s），推理一个解码步本身几十毫秒；需要只仿真通信窗口、缩短预置计算时间或取稳态窗口；release 编译 | S2–S3 | 部分完成：release 编译快 5–6 倍（FIX-016）；512 GPU 置换（16 MiB/GPU）约 47 秒；多线程在此规模收益有限 |
 | G8 | 丢包后的超时重传 | — | 不做：无损 RoCE（PFC）下实验，误码率一律为 0 |
-| G9 | rank 到 GPU 的放置映射（不连续放置） | S3 | 未开始 |
+| G9 | rank 到 GPU 的放置映射（不连续放置） | S4 | 推到 S4（RC2 在 T-RO25/T-RO51 上需要跨层流量时再做）；S3 的作业都是连续放置 |
 | G10 | 交换机逐包喷洒 + 网卡乱序接收（RC2 的参考上界） | S4 | 未开始；是否需要待定 |
 
 ### 5.2 资源估算（本机 15 GB，必须加内存硬上限并禁用交换）

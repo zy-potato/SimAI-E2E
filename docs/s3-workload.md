@@ -43,7 +43,7 @@ Claude 按推荐决定（理由见第 3 节的调查结果；用户可以改）�
 | F7 | `FLOW_FILE` 的流只能按固定时刻开始（开环）；同一对 GPU 之间最多 65536 条（sport 16 位）；所有流在建网时安装 | `entry.h` `start_injected_flows()` | 推理的解码步之间、层与层之间有依赖：网络变慢时下一步应该推后，开环注入做不到，TPOT 会被低估或重叠 | S3.5 扩展为按依赖触发（平台修改） |
 | F8 | 完整迭代的流量太大：70B（128 GPU、TP8、DP16）每次迭代每张网卡 DP 流量约 GB 级，全网 TB 级；按 S2 的实测速度（512 GPU 置换约 170 MB/s 仿真流量），一个迭代要数小时 | — | 包级仿真只能覆盖窗口 | 第 2 节第 3 条 |
 | **F9** | **TP=1 时 EP、DP_EP 通信静默出错**（S3.2 L1 实测） | 两处：SimCCL `MockNcclGroup.cc` 的 EP、DP_EP 组从 TP 组拼出，TP=1 时没有 TP 组；SimAI `Workload.cc` 中 TP=1 时前向、输入梯度两列没有参与维度，EP 通信不建 phase | TP=1、EP=8/16/64：`ALLTOALL_EP` 一条流都不发；TP=1 时 `*_DP_EP` 落在 128 GPU 的错误组上；运行都显示 `finished`。DeepSeek 式 MoE（TP=1、EP 跨机）的 All-to-All 全部丢失 | **已修复（FIX-019，2026-11-28）**：用户决定 fork SimCCL 为 `SimCCL-e2e` |
-| **F10** | **集合通信流经过多条等价路径（ECMP）时负载会卡死**（S3.4 T2 实测，2026-11-28） | 推测在 SimAI 前端的接收匹配（`entry.h` `notify_receiver_receive_data()`、`AstraSimNetwork.cc` `sim_recv()`）：按 (`tag_id`, 源, 目的) 匹配，未认领的到达只存一个 `flowTag`；同一对 GPU 之间的流乱序完成时身份可能配错 | TR-D、TR-M 在 T-ToR_128g 上 3 种 CC 全部 `incomplete`；T-RO51 上同 rail 的能完成，跨 rail 的 `tr-m-nccl` 也卡住。缺的流从未发出。RC2 的实验（T-ToR 等多路径拓扑）都受影响 | **平台错误，S3 停在此处，等用户决定修法**（第 6 节） |
+| **F10** | **集合通信在多路径或 NVLink incast 下卡死**（S3.4 T2 实测，2026-11-28） | 两个独立原因（逐流确认，2026-11-30）：① astra-sim 默认 LIFO 调度让同一通信组的各 rank 以不同顺序执行集合通信，多路径下相互等待；② `NVSwitchNode` 从不发 PFC，NVLink incast 时丢包，丢包后流卡死 | TR-D、TR-M 在 T-ToR_128g 上 3 种 CC 全部 `incomplete`（原因 ①）；T-RO51 上跨 rail 的 `tr-m-nccl` 也卡住（① 和 ②）。最初推测的“接收匹配单槽覆盖”经埋点否定 | **已修复**：FIX-022（调度改 FIFO）、FIX-024（NVSwitch 发 PFC），另 FIX-023（headroom 计入包长） |
 
 SimAI 本身已有、经核对可用的能力：
 
@@ -129,7 +129,7 @@ S3.3 与 S3.2 互不依赖；S3.5 可以与 S3.4 交替做。
 | PP | **按推荐**：TR-D 不用 PP（TP8 × DP，分布式优化器）；不修 SimAI 的 PP（F5）。用户如要求 PP 流量，在 S3.5 的流级驱动上补 |
 | 推理轨迹用 Azure 还是 Mooncake | **已定**（用户，2026-11-28）：Azure 2023（对话为主，代码作对照）；S3 其余事项都按推荐决定，记录在本文件 |
 | 训练只占部分 GPU（G3）的实现方式 | S3.2 的 L4 之后定 |
-| **F10 怎么修（用户决定）** | 推荐：先逐流确认根因（在编译副本中临时埋点，记录每次接收匹配的 tag、flow id 与到达顺序），再把接收匹配改为按流的身份配对（或每个 (发, 收, tag) 用先进先出队列）；回归：确定性参考、L1、S2、`dag.py`、T-RO51 上的训练结果逐字节不变，T-ToR 与跨 rail 负载能跑完 |
+| F10 怎么修 | **已定**（用户，2026-11-30）：按推荐先逐流确认根因再修复；结果见 7.4 节末尾与 FIX-022/023/024 |
 | F9 怎么修 | **已定**（用户，2026-11-28）：fork SimCCL 为 `zy-potato/SimCCL-e2e`（分支 `e2e-main`），修复见 FIX-019；其余事项按推荐 |
 
 ## 7. 交付物与结果
@@ -241,8 +241,16 @@ T1 另核对：SP 通信每次 2·s·h = 128 MiB、每层 8 次；梯度 RS = 4 
 - 卡住时网络中已经没有 QP（QP 速率监控在 160 ms 后为空），没有丢包、没有 PFC；rank 0 报告 pass 完成，但后续的权重梯度集合通信没有完成。缺的流**从未发出**：TR-D 2 层时，同一负载在 T-RO51 上完成的流与 T-ToR 上完成的流逐一对比，T-ToR 缺 6296 条，全部是本地序号 4–7 的 GPU 的 DP 环上的跨服务器流（本地序号 0–3 的环全部完成）。
 - 缩小：TR-D 1 层在 T-ToR 上能完成（87 ms，比 T-RO51 慢，ECMP 冲突），2 层、3 层卡住；单个 AllReduce / ReduceScatter / All-to-All、两个并发 RS、T-RO51 上 3–8 个并发 RS 都能完成。
 - 交叉验证：T-RO51 上的 `tr-m-nccl`（TP 1、EP 64 连续 GPU，跨 rail 流量经 spine 的 ECMP）**也卡住**；同一拓扑上同 rail 的负载都能完成。所以与拓扑类型无关，与“同一对 GPU 之间的流是否走多条路径、乱序完成”有关。
-- 推测的根因（未逐流确认）：SimAI 前端按 (`tag_id`, 源, 目的) 把收到的数据配给等待的接收（`sim_recv` / `notify_receiver_receive_data`），`tag_id` = 层号 × chunk 数 × 通道数 + chunk 数 × 通道 + chunk 号（`NcclFlowModel.cc`）；还没被认领的到达只在 `receiver_pending_queue[(收, 发), tag]` 里存一个 `flowTag`，同一对、同一 tag 再到达时覆盖前一个。单一路径下同一对之间的流按发出顺序完成，配对总是对的；多路径下后发的流可能先完成，NcclFlowModel 据以触发后续流的 `current_flow_id` 就可能配错或丢失，环上的后续流永远不被触发。
+- 当时推测的根因（2026-11-30 经埋点**否定**，见下）：SimAI 前端按 (`tag_id`, 源, 目的) 把收到的数据配给等待的接收（`sim_recv` / `notify_receiver_receive_data`），`tag_id` = 层号 × chunk 数 × 通道数 + chunk 数 × 通道 + chunk 号（`NcclFlowModel.cc`）；还没被认领的到达只在 `receiver_pending_queue[(收, 发), tag]` 里存一个 `flowTag`，同一对、同一 tag 再到达时覆盖前一个。单一路径下同一对之间的流按发出顺序完成，配对总是对的；多路径下后发的流可能先完成，NcclFlowModel 据以触发后续流的 `current_flow_id` 就可能配错或丢失，环上的后续流永远不被触发。
 - 影响：凡是集合通信流量走多条等价路径的实验都可能卡死（不静默，状态为 `incomplete`）。RC2 的主拓扑 T-ToR、T-RO25，以及 T-RO51 的跨 rail 流量都在其中；S1/S2 在这些拓扑上只用注入流测试（注入流不经过接收匹配），所以没有暴露。注入流（推理负载）不受影响。
+
+**F10 的根因与修复（2026-11-30，用户决定按推荐：先逐流确认根因，再修复）**：
+
+1. **否定最初的推测**：在编译副本的接收匹配 6 个分支（未认领到达被覆盖、部分到达、拆分、无 tag、登记被丢、数据不足）埋点，重跑 TR-D 2 层 / T-ToR：卡住，但 6 个埋点一次都没触发。
+2. **原因 ①：执行顺序不一致**。在 `StreamBaseline::init()` 埋点记录每个 rank 启动 stream 的顺序：T-ToR 上本地序号 4 的 DP 环中，14 个 rank 按 stream 20 → 22 → 23 启动，2 个 rank 按 20 → 19 → 22 启动；19 需要整个环参与，于是互相等死。T-RO51 上同一负载的顺序也被重排（20、19、22、23、21、17），但 16 个 rank 一致。机制：astra-sim 默认 LIFO，新集合通信插到同一队列中尚未开始的旧集合通信前面，是否插队取决于本地时序；ECMP 使时序在 rank 间错开。**FIX-022**：ns-3 前端把调度改为 FIFO（与 NCCL 在同一通信器上按发起顺序执行一致）。之后 TR-D 2 层在 T-ToR 上完成（130,048 条流，与 T-RO51 相同）。
+3. **原因 ②：NVSwitch 不发 PFC**。FIX-022 之后 `tr-m-nccl` 仍卡住：各 rank 顺序已一致，卡在 128 GPU 环的 AllGather，stdout 中 1202 条 `Drop: … Headroom full`，全在服务器 13 的 NVSwitch（节点 141），丢包时入端口积了 3.47 MB、`pfc.csv` 无记录。读代码：`NVSwitchNode` 有入口记账和准入检查，但从不调用暂停/恢复。先把 headroom 计入包长（**FIX-023**，NVLink 端口 27 → 34.6 KB，网络端口不变），仍在同一时刻、同一位置丢 1313 个包，确认是没有反压；**FIX-024**：给 `NVSwitchNode` 加上与 `SwitchNode` 相同的 PFC 暂停/恢复。之后 `tr-m-nccl` 完成：247.0 ms、585,216 条流、无丢包，NVSwitch 发出 7106 次 PFC。
+4. 每次埋点都在编译副本中进行，测完撤回并增量编译，二进制与库的哈希恢复到埋点前（另存于临时目录核对）。
+5. 回归（最终二进制）：`determinism.py --compare` 三种 CC、1/8 线程与参考相同；`platform.py` 75/75（L1 的 13 个用例与参考逐字节相同，L4 体现 FIX-021）；S2 `cc.py` 35/35、`net.py` 28/28；`dag.py` 20/20；`hpcc_int_sync.py` 3/3。训练矩阵（含 T-ToR 与 `tr-m-nccl`）见下文重跑结果。
 
 ### 7.5 S3.5 流级依赖驱动（完成，2026-11-28，FIX-020）
 
@@ -294,3 +302,36 @@ I3–I4（ns-3，T-RO51_128g，2026-11-28）：
 **第一次运行 I3 失败（7/8）的原因**：判据“孤立 KV 传输减速比 ≤ 1.05”是按 HPCC 单流 0.94 × 线速定的，实测孤立传输到 1.114。二分把原因缩小到“目标流之前有一个包经过它的某一跳”，进一步定位到 HPCC 的 INT 量化与“取各跳最大值”（`s2-network.md` 7.8 节，`tests/s2/hpcc_int_sync.py`）。代码与 HPCC 原版相同，参数来自 `run.py`，所以是基线的固有行为，不改。I3 改为用 DCQCN 检验“无干扰时按线速传输”，HPCC 只记录。
 
 **观察**（S5 / RC3 要用）：在本窗口、本部署下，Decode 的 All-to-All 每层每个微批只有约 1 MB/GPU，被双微批流水完全掩盖，TPOT 对 KV 大流不敏感；KV 传输本身被 Decode 的 All-to-All 拖慢（load 0.9 时 P99 减速比约 2）。问题三（KV 大流拖慢 Decode 小流）要在更大的 Decode 批、更长的上下文或不掩盖通信的部署下才会体现在 TPOT 上；这是 S5 复现问题三时要设计的条件，不在 S3 解决。
+
+### 7.7 S3.7 训推混合（完成，2026-11-30）
+
+文件：FIX-021（作业只占前 all_gpus 个 GPU）；`infer_flows.py --prefill/--decode` 指定推理所用的 GPU；`train_workload.py` 允许 64 卡（TR-M 为一个 EP 域、没有专家 DP）；检查 `python3 SimAI-exp/tests/s3/mixed.py <输出目录>`（约 1 小时），8/8。T-RO51_128g，HPCC。
+
+| 编号 | 配置 | 结果 |
+| --- | --- | --- |
+| M1 | TR-D（`all_gpus: 64`）在 128 GPU 拓扑上 | 只有 GPU 0–63 有流量，每 GPU 网络字节 2,246,049,792 = 理论值；窗口 82.22 ms；651 s、306 MB |
+| M2 MX-sep | TR-D 在服务器 0–7（64 GPU），推理在服务器 8–15（Prefill 32 GPU、Decode 32 GPU，load 0.8，3 个解码步） | 都完成（807,195 条流，823 s、467 MB）；训练字节 = 理论值。训练窗口 82.22 → 82.22 ms，推理 TPOT P99 47.624 → 47.624 ms，KV 减速比均值 1.585 → 1.586：在 rail-optimized 拓扑上，两个作业的流量走不同的端口，互不干扰 |
+| M3 MX-shared | TR-D 在全部 128 GPU，推理流量从同一批 GPU 发出（Prefill 0–63、Decode 64–127） | 都完成（2,818,771 条流，2347 s、1.10 GB）；训练字节 = 理论值。**训练窗口 86.73 → 441.08 ms（5.1 倍）**：每个 DP 集合通信慢约 10 倍（如 L3_mlp 的 ReduceScatter 7.4 → 72.3 ms），环上 22 MB 流的减速比中位数 1.6、P90 10.4、最大 22，环形集合通信被最慢的一步决定。推理 TPOT P50/P99 47.619/47.640 ms（几乎不受影响），KV 减速比均值 2.54、P99 8.96 |
+
+M3 的训练变慢是否真实：采样时刻 HPCC 速率低于 100 Gbps 的训练流，其源网卡平均正在发送 353 Gbps，且这些流都流向 Decode GPU，后者的下行端口同时承受 56 路 All-to-All 扇入和 KV 大流；HPCC 是对真实拥塞的反应，不是链路空闲时压速率。即：共用网卡时，训练大流与推理流量（Decode All-to-All 扇入、KV 大流）在 Decode GPU 的下行端口上争用，同步的环形集合通信把尾部放大。这是 RC3 / 联合评估要研究的现象；倍数受 CC（HPCC 的多跳利用率，`s2-network.md` 7.8）和窗口长度影响，S5 复现问题时再按 3 种 CC、多 SEED 定量。
+
+### 7.8 S3.8 指标、资源与定稿
+
+**指标脚本**：
+
+- `python3 SimAI-runs/analysis/metrics.py <运行目录> [--flows <生成目录>] [--json 输出]`：窗口状态与结束时间；按负载行和列（前向 / 输入梯度 / 权重梯度）的集合通信总时间（CCT）与未被掩盖的部分（读 SimAI 自己的 `ncclFlowModel_EndToEnd.csv`）；按大小和类别（集合通信 / KV / 分发 / 合并）的 FCT 减速比 P50/P99；交换机间端口的不均衡度（每台交换机最忙端口字节 / 平均，1 为均衡）。
+- `python3 SimAI-runs/analysis/infer_metrics.py <生成目录> <运行目录>`：KV 传输时间与减速比、TTFT（Prefill 结束 − 到达 + KV 传输）、TPOT（相邻两步最后一层合并流全部到齐的时间差）。
+
+**资源估算**（本机，8 线程；内存为单次运行的峰值，上限 6 GB）：
+
+| 负载 | 拓扑 | 流数 | 内存 | 耗时 |
+| --- | --- | --- | --- | --- |
+| TR-D 128g，4 层 | T-RO51 | 26 万 | 0.50 GB | 400–520 s（单独运行；与其他仿真并行时约 2 倍） |
+| TR-D 128g，2 层 | T-ToR | 13 万 | 0.33 GB | 273 s |
+| TR-M 128g，2 层（DeepEP） | T-RO51 | 1.5 万 | 0.18 GB | 190–260 s |
+| TR-M 128g，2 层（NCCL All-to-All，跨 rail） | T-RO51 | 59 万 | 2.0 GB | 1055 s |
+| IN，3 个解码步，load 0.8–0.9 | T-RO51 | 256–264 万 | 0.73–0.75 GB | 90–105 s |
+| MX-shared（TR-D 128g 4 层 + IN 3 步） | T-RO51 | 282 万 | 1.10 GB | 2347 s |
+| 100 万条 4 KB 注入流 | T-RO51 | 100 万 | 0.72 GB | 30 s |
+
+内存不再是限制：每条流的边际约 0.25–1.2 KB（FIX-012 之后的 2.4 KB 是上界），本机 6 GB 上限内可跑约 500 万条流。耗时由包数和事件数决定（约 1.6 GB/s 仿真流量），是 S5 与课题实验规模的主要约束：一组“3 CC × 5 SEED”的 TR-D 4 层实验约 2 小时，MX-shared 约 10 小时，可以用更少层数或更短窗口折中（层数、解码步数都是生成器参数）。
