@@ -37,10 +37,10 @@
 | FIX-018 | 包的串行化时间和发包间隔向下取整到整纳秒，发送比标称速率快 | 网络层 | ns-3 / `data-rate`、`qbb-net-device`、`rdma-hw`、`rdma-queue-pair.h` | 已修复 | ns-3 `2e4b5d4`（SimAI `c10ca9c` 更新指针） | 2026-11-26 |
 | FIX-019 | TP=1 时 EP、DP_EP 通信静默出错（All-to-All 不发流、DP_EP 落在错误的组） | 两层 | SimCCL / `MockNcclGroup.cc`（v2.30）；SimAI / `Workload.cc` | 已修复 | SimCCL `c5a5538`、SimAI `6ec7803` | 2026-11-28 |
 | FIX-020 | 新增：注入流按依赖触发（`FLOW_FILE` 的 DAG 格式与屏障）；集合通信流的 sport 回绕时跳过注入流的端口 | 前端 | SimAI / `common.h`、`entry.h` | 已完成 | SimAI `1b733b7` | 2026-11-28 |
-| FIX-021 | 新增：训练作业只占拓扑中前 all_gpus 个 GPU（G3） | 前端 | SimAI / `AstraSimNetwork.cc` | 已完成 | 待提交 | 2026-11-30 |
-| FIX-022 | 同一通信组的各 rank 以不同顺序执行集合通信，多路径下相互等待而卡死（F10 之一） | 前端 | SimAI / `AstraSimNetwork.cc` | 已修复 | 待提交 | 2026-11-30 |
-| FIX-023 | PFC headroom 未计入包长，NVLink 端口偏小 | 前端 | SimAI / `common.h` | 已修复 | 待提交 | 2026-11-30 |
-| FIX-024 | NVSwitch 不发 PFC，NVLink incast 时丢包、流卡死（F10 之二） | 网络层 | ns-3 / `nvswitch-node` | 已修复 | 待提交 | 2026-11-30 |
+| FIX-021 | 新增：训练作业只占拓扑中前 all_gpus 个 GPU（G3） | 前端 | SimAI / `AstraSimNetwork.cc` | 已完成 | SimAI `555378b` | 2026-11-30 |
+| FIX-022 | 同一通信组的各 rank 以不同顺序执行集合通信，多路径下相互等待而卡死（F10 之一） | 前端 | SimAI / `AstraSimNetwork.cc` | 已修复 | SimAI `555378b` | 2026-11-30 |
+| FIX-023 | PFC headroom 未计入包长，NVLink 端口偏小 | 前端 | SimAI / `common.h` | 已修复 | SimAI `555378b` | 2026-11-30 |
+| FIX-024 | NVSwitch 不发 PFC，NVLink incast 时丢包、流卡死（F10 之二） | 网络层 | ns-3 / `nvswitch-node` | 已修复 | ns-3 `312a719`（SimAI `555378b` 更新指针） | 2026-11-30 |
 
 ## 条目模板
 
@@ -1628,7 +1628,7 @@ void start_injected_flows() {        // 所有流按文件顺序分配 sport；�
 
 ## FIX-021 新增：训练作业只占拓扑中前 all_gpus 个 GPU（G3）
 
-> 状态：已完成 ｜ 仓库与提交：SimAI `待提交` ｜ 日期：2026-11-30 ｜ 验证：`tests/s3/platform.py l4`、`tests/s3/mixed.py`（M1–M3）；作业占满拓扑时结果不变（`determinism.py --compare`、`platform.py l1 --compare`）
+> 状态：已完成 ｜ 仓库与提交：SimAI `555378b` ｜ 日期：2026-11-30 ｜ 验证：`tests/s3/platform.py l4`、`tests/s3/mixed.py`（M1–M3）；作业占满拓扑时结果不变（`determinism.py --compare`、`platform.py l1 --compare`）
 
 ### 1. 标题
 
@@ -1689,7 +1689,7 @@ SimAI `astra-sim-alibabacloud/astra-sim/network_frontend/ns3/AstraSimNetwork.cc`
 
 ## FIX-022 同一通信组的各 rank 以不同顺序执行集合通信，多路径下相互等待而卡死（F10 之一）
 
-> 状态：已修复 ｜ 仓库与提交：SimAI `待提交` ｜ 日期：2026-11-30 ｜ 验证：见第 5 节
+> 状态：已修复 ｜ 仓库与提交：SimAI `555378b` ｜ 日期：2026-11-30 ｜ 验证：见第 5 节
 
 ### 1. 标题
 
@@ -1733,7 +1733,7 @@ ns-3 前端在建好每个 `Sys` 后把调度策略设为 FIFO：每个 rank 按
 
 ## FIX-023 PFC headroom 未计入包长，NVLink 端口偏小
 
-> 状态：已修复 ｜ 仓库与提交：SimAI `待提交` ｜ 日期：2026-11-30 ｜ 验证：网络端口的 headroom 不变（S1 全部拓扑的交换机端口由第一项决定）；`determinism.py --compare`、S2 `net.py`、`cc.py` 不变
+> 状态：已修复 ｜ 仓库与提交：SimAI `555378b` ｜ 日期：2026-11-30 ｜ 验证：网络端口的 headroom 不变（S1 全部拓扑的交换机端口由第一项决定）；`determinism.py --compare`、S2 `net.py`、`cc.py` 不变
 
 ### 1. 标题
 
@@ -1778,7 +1778,7 @@ uint32_t pfc_headroom(uint64_t rate_bps, uint64_t delay_ns) {
 
 ## FIX-024 NVSwitch 不发 PFC，NVLink incast 时丢包、流卡死（F10 之二）
 
-> 状态：已修复 ｜ 仓库与提交：ns-3-alibabacloud-e2e `待提交` ｜ 日期：2026-11-30 ｜ 验证：见第 5 节
+> 状态：已修复 ｜ 仓库与提交：ns-3-alibabacloud-e2e `312a719`（SimAI `555378b`） ｜ 日期：2026-11-30 ｜ 验证：见第 5 节
 
 ### 1. 标题
 
@@ -1802,7 +1802,7 @@ ns-3 `simulation/src/point-to-point/model/nvswitch-node.cc` `SendToDev()`（准�
 
 给 `NVSwitchNode` 加上与 `SwitchNode` 相同的 `CheckAndSendPfc`（入队准入后）和 `CheckAndSendResume`（出队后），使用 NVSwitch 自己的 MMU（阈值按 NVLink 速率，FIX-015）。GPU 的 NVLink 端口是 `QbbNetDevice`，本来就会响应 PFC。不加 ECN（NVLink 没有 ECN）。
 
-验证：（待填）
+验证（2026-11-30 至 12-02）：`tr-m-nccl` 在 T-RO51_128g 上完成（247.0 ms、585,216 条流、无丢包，NVSwitch 发出 7106 次 PFC；修复前卡死）；训练矩阵 18 个运行全部完成、无丢包；`determinism.py --compare` 三种 CC 与参考相同（P0 拓扑上 NVSwitch 未触发 PFC，结果不变）；`platform.py` L1 13 个用例与参考逐字节相同、L2–L6 31/31；S2 `cc.py` 35/35、`net.py` 28/28；`dag.py` 20/20；`infer.py` I1–I4 通过；`mixed.py` 8/8。
 
 ### 6. 原代码与修复后的代码
 
@@ -1857,7 +1857,7 @@ void NVSwitchNode::CheckAndSendResume(uint32_t inDev, uint32_t qIndex){ /* 同 S
 | --- | --- | --- | --- |
 | 512 GPU 单个 Ring 组仍跑不了 | 负载本身：全部 GPU 一个组做 Ring AllReduce，流数约与 GPU 数的平方成正比，每条流约 2.4 KB | FIX-012 去掉了 2.5 GB 基础占用（16 GPU 由 2.6 GB 降到 0.2 GB）。单 Ring 组 512 GPU 约 840 万条流，仍需约 20 GB；分层并行组（TP=8 机内 + DP 跨机）512 GPU 可以跑，见“FIX-009 至 FIX-012 的验证”。2026-11-02 的单 Ring 512 GPU 测试曾耗尽内存导致整机卡顿，**本机跑大规模仿真必须加内存硬上限并禁用交换** | 512 GPU 实验用分层并行组；确实需要单 Ring 组时到大内存服务器上跑 |
 | 丢包后没有超时重传，流会永远卡住 | ns-3 `rdma-hw.cc`：只有收到乱序包时发 NACK 的 go-back-N，没有任何重传定时器 | 实测（FIX-013 之后，P0 拓扑，DCQCN）：`ERROR_RATE_PER_LINK 1e-4` 时运行卡住，只完成 3,742/7,680 条流；1e-5 时 SEED 1、3 跑完，SEED 2 卡住。推导：丢掉一条流的最后一个数据包，或丢掉 ACK/NACK 后，发送端再也收不到触发重传的信号 | 本项目在无损 RoCE（PFC）下实验，误码率一律为 0，不受影响。要做丢包实验，先按网卡的重传超时（RoCE 的 local ACK timeout）加超时重传，并登记为新条目 |
-| 每条流的 sport 递增（`portNumber[src][dst]++`） | `entry.h` `SendFlow` | 建模偏差（不算 bug）：与 NCCL 持久 QP 的行为不符，问题二（ECMP 冲突逐轮重复）无法如实复现 | P0 实现“每连接固定 sport”模式 |
+| **每条流（每个 chunk / 每步）都新建一个 QP，sport 递增**（F11，2026-12-02 补充实测） | `entry.h` `SendFlow` | 建模偏差：① 与 NCCL 持久 QP 不符，“ECMP 冲突逐轮重复”无法如实复现；② **多路径下同一条边上的多步流平分带宽、扎堆，环形集合通信慢 4–5 倍**：T-ToR_128g 上单个 352 MB DP ReduceScatter 是 T-RO51 的 4.4–5.1 倍，ECMP 冲突只解释约 2.9 倍；每条边只在 1/4 的时间有流，66% 的忙碌时间同一条边上有 2–9 步的流（`docs/s3-workload.md` 7.4 节） | **S4 第一项**（G4）：每个（源、目的、通道）一个持久 QP，按序发送、sport 固定；修好之前不做多路径拓扑上的集合通信实验 |
 | 数据流的 PG 写死为 3；交换机队列 1–7 只有轮询 | `entry.h` `SendFlow`、`broadcom-egress-queue.cc` | 内容三的网卡侧调度不受影响；“3 级队列”和“静态双优先级”基线做不了 | 随 FlowAttr 通道一起实现 |
 | NVLS 配跨服务器的 GPU 组时一条流都不发 | SimCCL / 前端 | 实测：`AS_NVLS_ENABLE=1`、16 GPU 组（2 台服务器）；现在返回 2 而不是假成功。8 GPU 组正常 | 用到时再查；实验不要这样配置 |
 | `SimAI.log` 写到 `/etc/astra-sim/`，目录不存在时日志被禁用 | `MockNcclLog.h` `LOG_PATH` | 只丢调试日志，不影响结果 | 需要调试日志时再改 |

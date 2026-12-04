@@ -52,6 +52,13 @@ python3 SimAI-exp/tests/s2/cc.py <输出目录>         # 三种基线 C1–C4�
 python3 SimAI-exp/tests/s2/stress.py <输出目录>     # 512 GPU 压力 R1 与 1/8 线程 R2，约 20 分钟
 python3 SimAI-exp/tests/s2/upstream_diff.py <HPCC 原版文件目录>   # CC 实现与 HPCC 原版逐函数比较
 python3 SimAI-exp/tests/s3/platform.py <输出目录> l1 --compare SimAI-exp/tests/s3/l1-ref.txt   # 负载能力 L1（EP/DP_EP 组、All-to-All），约 1 分钟
+python3 SimAI-exp/tests/s3/platform.py <输出目录> l2 l3 l4 l5 l6   # 集合通信字节、PP/部分 GPU、注入流规模、计算与重叠，约 3 分钟
+python3 SimAI-exp/tests/s3/dag.py <输出目录>        # 依赖驱动的注入流（FIX-020）D2–D4，约 5 分钟
+python3 SimAI-exp/tests/s3/infer.py <输出目录>      # 推理负载 I1–I4，约 10 分钟
+python3 SimAI-exp/tests/s3/train.py <输出目录> run --cc hpcc,dcqcn,timely --topo T-RO51_128g,T-ToR_128g   # 训练负载 18 个运行，约 4 小时
+python3 SimAI-exp/tests/s3/mixed.py <输出目录>      # 训推混合 M1–M3，约 1 小时
+python3 SimAI-runs/analysis/metrics.py <运行目录> [--flows <生成目录>]      # CCT、FCT 减速比、链路不均衡度
+python3 SimAI-runs/analysis/infer_metrics.py <生成目录> <运行目录>          # TTFT、TPOT、KV 传输
 python3 SimAI-exp/tools/check_topology.py SimAI-exp/topo/s1/T-*      # 拓扑静态检查
 python3 SimAI-exp/tests/s1/s1.py <输出目录> [拓扑的绝对路径...]       # 拓扑仿真检查，全部约 30 分钟
 ```
@@ -80,7 +87,9 @@ python3 SimAI-exp/tests/s1/s1.py <输出目录> [拓扑的绝对路径...]      
 ## 平台要点（细节见 simai-fixes.md）
 
 - `AS_SEND_LAT` 单位是 ns（FIX-003）。不设置时按 NCCL 的表取值；P0 实验在 spec 的 `env` 里设为 3000，写进 spec 才会记入 manifest。
-- `FLOW_FILE` 可注入点对点流（FIX-014），格式 `src dst pg dport size_bytes start_s`，可与集合通信负载同时运行。
+- `FLOW_FILE` 可注入点对点流（FIX-014），格式 `src dst pg dport size_bytes start_s`，可与集合通信负载同时运行；以 `DAG <n>` 开头时流可依赖前面的流，`size 0` 且 `src = dst` 的行是屏障（FIX-020）。运行器 spec 用 `flow_file` 指定。
+- 负载由 `SimAI-exp/workloads/generators/` 生成：`train_workload.py`（TR-D、TR-M）、`infer_flows.py`（IN，Azure 轨迹）；AICB 只作对照（`~/venvs/aicb-cpu`）。ns-3 路径不仿真 PP；负载的 `all_gpus` 小于拓扑时作业只占前 all_gpus 个 GPU（FIX-021）；集合通信按发起顺序执行（FIX-022）。
+- **多路径拓扑（T-ToR、T-RO25、T-RO51 跨 rail）上的集合通信结果暂不可信**：每步一个新 QP，多步流在同一条边上平分带宽（F11），S4 修 G4 之前不做这类实验。
 - 误码率一律为 0：丢包后没有超时重传，流会卡住（待处理问题）。
 - 监控事件会改变仿真轨迹（不改变分布），对照组的监控设置必须相同。
 - 编译方式为 release 加断言（FIX-016，比 debug 快 5–6 倍，输出相同）；拓扑解析只认 A100/A800/H100/H800。

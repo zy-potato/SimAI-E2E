@@ -120,7 +120,7 @@
 | G1 | 流级负载驱动：按请求轨迹生成 KV Cache、Decode All-to-All、Incast 流，并能与训练负载同时运行 | S3 | **完成**：FIX-014 注入流 + FIX-020 依赖驱动（DAG 与屏障）；`infer_flows.py`、`SimAI-runs/analysis/infer_metrics.py`（TTFT/TPOT）；流类别在生成器的 `flows.csv` 中，sport 可由文件顺序推出。优先级字段（pg）随 G5 在 S4 做 |
 | G2 | 训练负载与 All-to-All 在 ns-3 上 | S3 | **完成**：自写生成器（TR-D、TR-M），TP=1 的 EP 组修复（FIX-019），多路径/NVLink incast 卡死修复（FIX-022、FIX-024）；每 GPU 网络字节与理论逐字节相同 |
 | G3 | 只在部分 GPU 上跑一个作业（混合配比） | S3 | **完成**：FIX-021，作业占前 all_gpus 个 GPU，其余 GPU 只承载注入流（推理） |
-| G4 | 持久 QP / 每连接固定 sport（现在每条流 sport 递增，“冲突逐轮重复”无法如实复现） | S4 | 未开始 |
+| G4 | 持久 QP / 每连接固定 sport：现在每条流（环的每一步）新建 QP、sport 递增，“冲突逐轮重复”无法如实复现；**S3 发现（F11）多路径下多步流在同一条边上平分带宽，环形集合通信慢 4–5 倍** | S4（第一项） | 未开始；修好之前不做多路径拓扑上的集合通信实验（`s3-workload.md` 7.4 节） |
 | G5 | FlowAttr 通道；多优先级（pg 来自流属性，网卡按优先级调度） | S4 | 未开始 |
 | G6 | 拓扑参数集固化 | S1 | 已完成：`SimAI-exp/topo/s1/`，验证结果见 [s1-topology.md](s1-topology.md) 第 6 节 |
 | G7 | 仿真时长与速度：包级仿真每次只覆盖几毫秒（16 GPU 约 2–7 ms 仿真时间耗时 15 s），推理一个解码步本身几十毫秒；需要只仿真通信窗口、缩短预置计算时间或取稳态窗口；release 编译 | S2–S3 | 部分完成：release 编译快 5–6 倍（FIX-016）；512 GPU 置换（16 MiB/GPU）约 47 秒；多线程在此规模收益有限 |
