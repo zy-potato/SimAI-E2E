@@ -151,6 +151,22 @@ m = json.loads(e.b("202611/1102-p0-g/dcqcn/s1/manifest.json").read_text())
 f = e.b("202611/1102-p0-g/dcqcn/s1/raw/flow.txt")
 check("without flow_file: an empty flow.txt and no hash", not f.is_symlink() and f.read_text() == "0\n" and m.get("flow_file_sha256") is None)
 
+# ---- sport_plan: the ideal sport assignment of RC2 (FIX-028) is an input like flow_file
+e = Env("p0-sp")
+(e.d/"plan.txt").write_text("0 8 1 0 0 0 0 4096\n")
+e.spec["sport_plan"] = str(e.d/"plan.txt"); r = e.run()
+run_dir = e.b("202611/1102-p0-sp/dcqcn/s1")
+m = json.loads((run_dir/"manifest.json").read_text()); c = (run_dir/"run.conf").read_text()
+check("sport_plan is linked into raw/sport_plan.txt and set as SPORT_PLAN_FILE",
+      r.returncode == 0 and (run_dir/"raw/sport_plan.txt").resolve() == (e.d/"plan.txt").resolve()
+      and f"SPORT_PLAN_FILE {run_dir/'raw/sport_plan.txt'}" in c, r.stderr + c)
+check("manifest records sport_plan and its hash", m.get("sport_plan_sha256") == hashlib.sha256((e.d/"plan.txt").read_bytes()).hexdigest())
+check("CONN_OUTPUT_FILE is set by the runner", f"CONN_OUTPUT_FILE {run_dir/'raw/monitor/conn.txt'}" in c, c)
+(e.d/"plan.txt").write_text("0 8 1 0 0 0 0 8192\n"); r = e.run("--only", "dcqcn", "--repeats", "2-2")
+check("changed sport_plan refused", r.returncode != 0 and "sport_plan file" in r.stderr, r.stderr)
+e = Env("p0-sq"); e.spec["conf"] = {"SPORT_PLAN_FILE": "x.txt"}; before = e.tree(); r = e.run()
+check("SPORT_PLAN_FILE in conf refused", r.returncode != 0 and "SPORT_PLAN_FILE" in r.stderr and e.tree() == before, r.stderr)
+
 # ---- tag
 e = Env("p0-x"); e.run(); before = e.tree()
 r = e.run("--tag", "v2")

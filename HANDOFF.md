@@ -1,11 +1,16 @@
 # HANDOFF：当前状态与下一步
 
-> 最后更新：2026-11-27。新会话先读本文件；规则和命令见 [CLAUDE.md](CLAUDE.md)。
+> 最后更新：2026-12-10。新会话先读本文件；规则和命令见 [CLAUDE.md](CLAUDE.md)。
 > 维护方式：每次会话结束前更新第 1、2、5、6 节，并在第 8 节最上面加一条日志（可用 `/handoff`）。
 
 ## 1. 一句话状态
 
-**S3 负载完成（2026-12-03）**，下一步 S4。训练（TR-D Llama 3 70B、TR-M DeepSeek-V3）、推理（IN，Azure 轨迹、DeepSeek 式 PD 分离）、训推混合（MX-sep、MX-shared）都能在 ns-3 上生成、运行和统计，流量与理论值逐字节相同。S3 修的平台错误：FIX-019（TP=1 的 EP 组）、FIX-020（依赖驱动、sport 回绕）、FIX-021（作业只占部分 GPU）、FIX-022（集合通信执行顺序 LIFO→FIFO）、FIX-023（PFC headroom）、FIX-024（NVSwitch 的 PFC）。**移交 S4 的关键问题 F11**：每步一个新 QP，多路径下多步流在同一条边上平分带宽，T-ToR 上环形集合通信慢 4–5 倍（ECMP 冲突本身只解释约 2.9 倍）——与 G4（持久 QP / 固定 sport）同一缺口，S4 第一项修，修好前不做多路径拓扑上的集合通信实验。详见 [docs/s3-workload.md](docs/s3-workload.md) 第 7 节。
+**S4 完成（2026-12-10）**，计划与结果见 [docs/s4-baselines.md](docs/s4-baselines.md)；最终回归全部通过、训练矩阵重跑 90/90（T-ToR 上 TR-D 由估算的 4.05–5.70 倍降到 2.29–2.74 倍）。**下一步 S5**；先由用户提交本次改动、决定网卡限速模型。
+- **S4.1 F11/G4**：根因是同一连接上多步并发（NcclFlowModel 收到上一步后不检查忙标志；S2 把包长改为 4096 后“发送完成”在第一个包就报告）。**FIX-025** 持久连接：T-ToR 单个 RS 5.13 → 3.07–3.17 倍（= 实际 ECMP 冲突），注入流逐字节不变。期间修两处 MTP 竞争 **FIX-026、027**。
+- **S4.2 RC2**：**FIX-028** 静态多 QP、理想 sport 分配（1.01–1.06 倍，无冲突上界），`rc2.py` 22/22。
+- **S4.3 G9**：`tools/place_topology.py` + `topo/placed/`（不改仿真器），`place.py` 8/8。
+- **S4.4 G5**：**FIX-029** 严格优先级，`prio.py` 12/12。发现 HPCC 与严格优先级的优先级反转（基线固有，记录）、网卡限速不补回等待时间（**待用户决定**，第 6 节）。
+- **S4.5 RC3**：**FIX-030** ByteScheduler 式、Sincronia 式，`fw.py` 11/11。
 
 ## 2. 提交状态
 
@@ -14,7 +19,8 @@
 - S3 开工的文档已提交（根仓库 `5ed4a76`）。
 - 已提交（用户，2026-11-28/30）：SimCCL `c5a5538`（FIX-019），SimAI `6ec7803`（FIX-019）、`1b733b7`（FIX-020），根仓库 `20272f8`。
 - 已提交（用户，2026-11-30 至 12-02）：ns-3 `312a719`（FIX-024），SimAI `555378b`（FIX-021–023 与 ns-3 指针），根仓库 `9be29ca`。
-- **未提交（2026-12-03，只有根仓库）**：`docs/s3-workload.md`（最终矩阵、F11、S3 结论）、`docs/simai-fixes.md`（FIX-021–024 的 commit ID 与验证、F11 待处理）、`docs/scenario-plan.md`（S3 完成、G4/F11）、`CLAUDE.md`（S3 测试命令与平台要点）、`SimAI-exp/tests/s3/train.py`（T3/T4 判据修订）、本文件。
+- 已提交（用户，2026-12-03/04）：根仓库 `36401a8`、`93fdc02`（S3 完成的文档、T3/T4 判据、G10 可选）。
+- **未提交（2026-12-10，S4）**：ns-3（FIX-025、028、029：`rdma-hw`、`rdma-queue-pair`、`qbb-net-device`、`switch-node`、`broadcom-egress-queue`）；SimAI（FIX-025–029：`entry.h`、`common.h`、`Sys.cc/.hh`、`NcclFlowModel`、`AstraNetworkAPI.hh`）；根仓库 `docs/s4-baselines.md`（新）、`docs/simai-fixes.md`、`SimAI-exp/tests/s4/`（新）、`tests/regress/determinism-ref.txt`、`tests/s3/l1-ref.txt`（FIX-025 后重存）、运行器与其测试（`sport_plan`）、`infer_flows.py`（`--pg`）、两个 README、本文件。
 
 ## 3. 平台状态（相对课题实验）
 
@@ -27,13 +33,14 @@
 | 误码模型 | 正确，但丢包后会卡住，实验一律不丢包 | FIX-013；待处理问题 |
 | 注入任意点对点流 | 可用，可与集合通信负载同时运行；可按依赖触发（DAG 与屏障），运行器用 `flow_file` 指定 | FIX-014、FIX-020 |
 | 拓扑 | **S1 完成**：T-RO51、T-HPN、T-RO25、T-ToR × 128/256/512 | `docs/s1-topology.md` 第 6 节 |
-| 运行器与结果目录 | 可用，137 项回归测试；spec 用 `conf_files` 引用 `configs/cc/` | `tests/runner/` |
+| 运行器与结果目录 | 可用，149 项回归测试；spec 用 `conf_files` 引用 `configs/cc/`，`sport_plan` 指定理想 sport 分配 | `tests/runner/` |
 | RC1 基线 CC（DCQCN、TIMELY、HPCC） | 参数按 HPCC 论文定稿（`configs/cc/`）；实现与 HPCC 原版一致，行为验证通过（S2.6）。注意：TIMELY 在 400G 下利用率低、DCQCN 多打一会同步恢复触发 PFC，是原参数未随速率缩放所致（`s2-network.md` 7.6 节） | S2 |
-| 训练负载（TR-D、TR-M） | **可用**：自写生成器，每 GPU 字节与理论值逐字节相同，计算时间按公开 MFU；只仿真最后一个微批的窗口；不仿真 PP。**多路径拓扑上集合通信受 F11 影响，S4 修 G4 前不可用** | S3（`s3-workload.md` 7.3、7.4）；FIX-019、022、024 |
+| 训练负载（TR-D、TR-M） | **可用**：自写生成器，每 GPU 字节与理论值逐字节相同，计算时间按公开 MFU；只仿真最后一个微批的窗口；不仿真 PP。多路径拓扑上的结果 FIX-025 后可信（矩阵重跑 90/90） | S3（`s3-workload.md` 7.3、7.4）；FIX-019、022、024 |
 | 推理、训推混合负载 | **可用**：IN（Azure 轨迹、DeepSeek 式 PD 分离、双微批 Decode）、MX-sep、MX-shared；TTFT/TPOT 统计 | S3（7.6、7.7）；FIX-020、021 |
-| 部分 GPU 运行作业、rank 放置 | 部分 GPU 可用（作业占前 all_gpus 个 GPU）；不连续放置（G9）推到 S4 | FIX-021 |
-| RC2 基线（固定 sport/持久 QP、静态多 QP、交换机喷洒） | 未做；持久 QP（G4）同时是 F11 的修法，S4 第一项 | S4 / G4、G10；F11 |
-| RC3 基线（多优先级、静态双优先级、框架层调度、coflow 排序） | 未做（PG 写死为 3） | S4 / G5 |
+| 部分 GPU 运行作业、rank 放置 | 可用：作业占前 all_gpus 个 GPU（FIX-021）；不连续放置用按服务器换号的拓扑视图（`topo/placed/`） | FIX-021、S4.3 |
+| 集合通信的连接（持久 QP、固定 sport、按序） | **可用**：FIX-025；多路径上的集合通信结果可信 | S4.1 |
+| RC2 基线（ECMP、静态多 QP、理想 sport 分配） | **可用**：FIX-028；逐包喷洒（G10）可选、不做 | S4.2 |
+| RC3 基线（网卡轮转、静态双优先级、ByteScheduler 式、Sincronia 式） | **可用**：FIX-029、FIX-030；HPCC + 严格优先级有优先级反转；网卡限速模型待定 | S4.4、S4.5 |
 | 指标汇总（CCT、TTFT/TPOT、链路不均衡度） | 可用：`SimAI-runs/analysis/metrics.py`、`infer_metrics.py` | S3.8 |
 | 速度 | release 编译（FIX-016），比 debug 快 5–6 倍；512 GPU 置换（16 MiB/GPU）约 47 秒 | G7 |
 
@@ -80,10 +87,11 @@
 
 ## 5. 下一步（下次会话从这里开始）
 
-1. 提交第 2 节的根仓库改动。
-2. **S4 第一项：G4 / F11**（持久 QP、按序发送、每连接固定 sport）。验收：`s3-workload.md` 7.4 节的单个 DP ReduceScatter（352 MB）在 T-ToR 上应接近 ECMP 冲突的期望（约 2.9 倍 T-RO51）或更低；T-ToR 训练矩阵重跑；单一路径结果的变化要说明。
-3. S4 其余：RC2 的静态多 QP、G9 不连续放置；RC3 的多优先级（G5）、静态双优先级、ByteScheduler 式、Sincronia 式、理想 sport 分配（`scenario-plan.md` 第 5 节）。G10 可选，S4 不做。
-4. 写论文时说明：TIMELY/DCQCN 参数未随 400G 缩放（`s2-network.md` 7.6）；HPCC 多跳利用率约 0.90（7.8）；集合通信按发起顺序执行（FIX-022）；训练只仿真最后一个微批的窗口、计算时间按公开 MFU（`s3-workload.md` 7.3、7.4）。
+1. **用户提交第 2 节的改动**（ns-3 → SimAI → 根仓库，`docs/git-guide.md`），提交后把 FIX-025–030 的 commit ID 填回 `simai-fixes.md`。
+2. （已完成）训练矩阵重跑 90/90，结果在 `s4-baselines.md` 第 10 节。
+3. 决定第 6 节的“网卡限速模型”（推荐改为令牌桶，RC3 前做）。
+4. S5：在 `scenario-plan.md` 第 4 节的场景上按 5 个 SEED 跑全部基线（RC1 三种 CC；RC2：ECMP、多 QP、理想分配；RC3：轮转、静态双优先级、ByteScheduler 式、Sincronia 式），复现问题一、二、三，打 tag `p0-done`。
+5. 写论文时说明：TIMELY/DCQCN 参数未随 400G 缩放（`s2-network.md` 7.6）；HPCC 多跳利用率约 0.90（7.8）；集合通信按发起顺序执行（FIX-022）、按连接按序发送（FIX-025）；训练只仿真最后一个微批的窗口（`s3-workload.md` 7.3、7.4）；HPCC 与严格优先级的优先级反转（`s4-baselines.md` 第 7 节）。
 
 ## 5.1 S3 的已定事项（用户 2026-11-27）
 
@@ -95,7 +103,8 @@
 
 | 事项 | 由谁定 | 说明 |
 | --- | --- | --- |
-| （无） | | G10 已定（2026-12-04）：可选，S4 不做，见 S4 一节 |
+| 网卡限速是否改为令牌桶式（补回被其他 QP 的包耽误的时间） | 用户 | 现在：下一个包的可发时刻 = 本包实际开始 + 间隔（HPCC 原版仿真器语义）。严格优先级下，HPCC 把高优先级 QP 降到略低于线速时，间隔里会插进低优先级包，实得只有约 3/4（`docs/s4-baselines.md` 第 7 节 P1）。改：令牌桶、突发一个包，更接近真实网卡；代价：所有“一个网卡多个限速 QP”的基线结果会变，要重做 S2 的相关验证与参考哈希。**推荐：改，RC3 开始前做**（RC3 的方法依赖网卡优先级）；S4/S5 的其他工作不受影响 |
+| （已定）G10 | | 2026-12-04：可选，S4 不做，见 S4 一节 |
 
 ## 7. 环境备忘
 
@@ -105,6 +114,8 @@
 - 拓扑生成器：`SimAI/astra-sim-alibabacloud/inputs/topo/gen_Topo_Template.py`，S1 的参数在 `SimAI-exp/topo/s1/gen.sh`。
 
 ## 8. 会话日志（新的在上）
+
+- **2026-12-10（S4，自主）**：确认 S3 已提交、进入 S4。读代码实测查明 F11 根因（同一连接上多步并发：NcclFlowModel 收到上一步后不查忙标志；包长 4096 后“发送完成”在第一个包就报告），FIX-025 持久连接（T-ToR RS 5.13 → 3.1 倍 = 实际冲突；P0 单一路径 HPCC −18%、DCQCN/TIMELY −1%，原因是修改前每对 GPU 平均约 5 个 QP 并发；多路径上原来逐流换 sport 等于喷洒，`ar_dp_tp1` +51%）。第一轮回归出现两次段错误、一次卡死（不可复现），查出前端一处临界区外往共享 map 插入（FIX-027）和 `boostedTick` 竞争（FIX-026），修后完整回归全过。S4.2 FIX-028、S4.3 放置视图、S4.4 FIX-029（发现 HPCC 优先级反转、网卡限速问题→待用户决定）、S4.5 FIX-030；测试判据写错 3 处（F1、F3 未计机制、P1/P2 HPCC），按机制改；我写的 fw 放行在 QP 完成回调中同步提交导致断言，已改为新事件。训练矩阵在冻结的 FIX-029 二进制上重跑 90/90；`build.sh` 完整编译后最终回归全部通过（`s4-baselines.md` 第 10 节）。
 
 - **2026-12-02/03（S3 完成）**：训练矩阵 18 个运行全部完成、字节相同；多路径窗口偏长，分析出 F11（单个 RS 在 T-ToR 上慢 4.4–5.1 倍，ECMP 只解释 2.9 倍；每条边只忙 1/4 时间、66% 忙碌时间有 2–9 步的流同时在一条边上），按推荐移交 S4 的 G4；T3/T4 判据修订（多路径只记录、内存按 6 GB 上限），按修订判据 90/90。补跑平台 L2–L6 31/31、推理 I1–I4 通过。填 FIX-021–024 的 commit ID。
 - **2026-11-30（F10 修复，S3 收尾）**：用户决定按推荐逐流确认 F10 根因再修。埋点否定了“接收匹配单槽覆盖”的推测；stream 启动顺序埋点确认原因 ①（LIFO 使 rank 间执行顺序不一致）→ FIX-022；`tr-m-nccl` 仍卡，查到 NVSwitch 丢包、从不发 PFC → FIX-023（headroom）、FIX-024（ns-3）。每次埋点测完撤回并核对哈希恢复。编译并验证 FIX-021，mixed 8/8；MX-shared 训练慢 5 倍，分析为真实争用。写 `metrics.py` 资源表、S3.7/S3.8 文档、更新 scenario-plan。

@@ -12,7 +12,7 @@ SimAI-runs/
                 ├── run.conf       仿真实际读取的配置
                 ├── raw/           原始输出，git 忽略
                 │   ├── monitor/   所有监控文件都在这里，文件名固定
-                │   │   ├── qlen.csv  bw.csv  rate.csv  cnp.csv  pfc.csv  ports.csv  meta.csv
+                │   │   ├── qlen.csv  bw.csv  rate.csv  cnp.csv  pfc.csv  ports.csv  meta.csv  conn.txt
                 │   ├── fct.txt  mix.tr  send.txt  stdout.log  flow.txt  trace.txt
                 │   └── ncclFlowModel_*.csv
                 ├── summary.csv    该次运行的指标汇总（入库）
@@ -39,6 +39,7 @@ SimAI-runs/
 | `cnp.csv` | `time_ns,src,dst,sport,dport,size_bytes,cnp_total` | 每收到一个 CNP | 事件日志，覆盖全程；按时间排序后使用 |
 | `pfc.csv` | `time_ns,node,node_type,port,type` | 每收到一个 PFC 帧 | 事件日志，覆盖全程；`type` 1 暂停、0 恢复；`node_type` 0 主机、1 交换机、2 NVSwitch；按时间排序后使用 |
 | `ports.csv` | `node,port,peer,peer_port,rate_bps,delay_ns,kind` | 启动时写一次 | `kind`：`host-switch`、`switch-host`、`switch-switch`、`host-nvswitch`、`nvswitch-host` |
+| `conn.txt` | `src dst comm channel nvls qp sport bytes`（空格分隔） | 正常结束时写一次 | 集合通信的每个连接（FIX-025）的每个 QP 及其累计字节（FIX-028）；可作另一次运行的 `sport_plan`。`fct.txt` 中集合通信每行是一条消息，同一 QP 的消息 sport 相同 |
 | `meta.csv` | `key,value` | 结束时写一次 | `status`（`finished` / `incomplete`）、`end_ns`、采样窗口、间隔、最后采样时刻。**为空说明进程被杀** |
 
 **分析时必须注意**：

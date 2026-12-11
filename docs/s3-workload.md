@@ -276,6 +276,8 @@ T1 另核对：SP 通信每次 2·s·h = 128 MiB、每层 8 次；梯度 RS = 4 
 5. `tr-m-nccl` 在 T-RO51 上的 1.46–1.61 倍来自跨 rail All-to-All 经过 spine 的 ECMP 冲突（与 S3.2 L1 中 TP=1、EP=64 的 All-to-All 比线速慢 1.9 倍一致），All-to-All 每对只有一条流，不受 F11 影响；T-ToR 上的 TR-M 同时有 All-to-All 冲突和 DP 环的 F11。
 6. 决定（按推荐）：F11 与 S4 计划中的 G4（持久 QP / 每连接固定 sport，`scenario-plan.md` 5.1 节）是同一个建模缺口——真实的 QP 既保证按序，又使路径（sport）固定。S3 不临时修；G4 作为 S4 的第一项，验收时用本节的单个 ReduceScatter（T-ToR / T-RO51 应接近 ECMP 冲突的期望 2.9 倍或更低）与 T-ToR 训练矩阵。**修好之前不在多路径拓扑上做集合通信实验**；单一路径（T-RO51 同 rail）的训练结果、全部推理结果（注入流）不受影响。
 
+**FIX-025 之后（S4.1，2026-12-10）**：F11 的根因是同一连接上多步并发（NcclFlowModel 收到上一步后不检查连接忙标志；包长改为 4096 后“发送完成”在第一个包就报告），按 G4 改为持久连接后重跑本矩阵 90/90：T-ToR 上 TR-D 为 193.79 / 182.75 / 218.19 ms（HPCC / DCQCN / TIMELY，估算的 2.29–2.74 倍，原 4.05–5.70 倍），单个 RS 为 T-RO51 的 3.07–3.17 倍（= 实际 ECMP 冲突）；T-RO51 上基本不变。完整表格与解释见 [s4-baselines.md](s4-baselines.md) 第 3–5、10 节。**上表 T-ToR 与 `tr-m-nccl` 的数值以 s4-baselines.md 为准。**
+
 ### 7.5 S3.5 流级依赖驱动（完成，2026-11-28，FIX-020）
 
 `FLOW_FILE` 以 `DAG <n>` 开头时，每行 `id src dst pg dport size start_s ndeps dep… delay_ns`：有依赖的流在 max(`start_s`，最晚依赖完成 + `delay_ns`) 开始；`size 0` 且 `src = dst` 的行是该 GPU 上的屏障（不发数据，用来表示“收齐输入 → 计算 → 发出”）。旧格式不变。所有注入流在建网时按文件顺序分配 sport（每对 GPU 从 10000 起，16 位），分析脚本据此在 `fct.txt` 中找到每条流（生成器把 sport 直接写进 `flows.csv`）。依赖的记账只在子流源 GPU 的 LP 上做，结果与线程数无关。同时修了 S3.2 L5 发现的 sport 回绕问题（集合通信流跳过注入流的端口；端口全被占用时报错）。详见 `simai-fixes.md` FIX-020。

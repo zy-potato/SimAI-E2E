@@ -55,9 +55,9 @@ SOURCE_DIRS = [ROOT / "SimAI/astra-sim-alibabacloud/astra-sim/network_frontend/n
 MIN_FREE_BYTES = 5 * 1024 ** 3
 EXP_ID = re.compile(r"(p0|rc1|rc2|rc3|je)-[a-z0-9][a-z0-9_-]*")
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
-SPEC_KEYS = {"id", "topology", "workload", "flow_file", "conf_template", "conf_files", "threads", "timeout_s", "repeats", "env", "conf",
+SPEC_KEYS = {"id", "topology", "workload", "flow_file", "sport_plan", "conf_template", "conf_files", "threads", "timeout_s", "repeats", "env", "conf",
              "cases"}
-CASE_KEYS = {"name", "topology", "workload", "flow_file", "conf_files", "threads", "timeout_s", "env", "conf"}
+CASE_KEYS = {"name", "topology", "workload", "flow_file", "sport_plan", "conf_files", "threads", "timeout_s", "env", "conf"}
 # The runner owns these keys so that every run has the same file layout.
 OUTPUT_KEYS = {
     "FLOW_FILE": "flow.txt",
@@ -71,7 +71,10 @@ OUTPUT_KEYS = {
     "CNP_MON_FILE": "monitor/cnp.csv",
     "PORT_MON_FILE": "monitor/ports.csv",
     "META_MON_FILE": "monitor/meta.csv",
+    "CONN_OUTPUT_FILE": "monitor/conn.txt",  # FIX-028: every connection's QPs and bytes (the input of a sport plan)
 }
+# FIX-028: set from the spec's sport_plan (an input file, linked as raw/sport_plan.txt and hashed like flow_file)
+INPUT_KEYS = {"SPORT_PLAN_FILE"}
 
 
 def die(msg):
@@ -221,7 +224,8 @@ def batch_conflicts(batch, runs, exp_id, spec, tag, simulator, replaced):
                 conflicts.append(f"{where}: case {r.case['name']} has different settings now")
             if same_case and old.get("conf_inputs_sha256") != r.conf_inputs:
                 conflicts.append(f"{where}: the conf template or conf_files of case {r.case['name']} changed")
-            for key, value in (("topology", r.topology), ("workload", r.workload), ("flow_file", r.flow_file)):
+            for key, value in (("topology", r.topology), ("workload", r.workload), ("flow_file", r.flow_file),
+                               ("sport_plan", r.sport_plan)):
                 overridden = key in old.get("case_settings", {}) or key in r.case
                 if (same_case or not overridden) and old.get(f"{key}_sha256") != (sha256(value) if value else None):
                     conflicts.append(f"{where}: {key} file differs from the one used by {r.case['name']}")
@@ -231,7 +235,7 @@ def batch_conflicts(batch, runs, exp_id, spec, tag, simulator, replaced):
 def render_conf(template, overrides, raw_dir):
     """Replace or append the keys of the template; everything else stays as written."""
     for key in overrides:
-        if key in OUTPUT_KEYS:
+        if key in OUTPUT_KEYS or key in INPUT_KEYS:
             die(f"{key} is set by the runner and cannot be overridden")
     values = {k: str(v) for k, v in overrides.items()}
     values.update({k: str(raw_dir / v) for k, v in OUTPUT_KEYS.items()})
@@ -270,10 +274,17 @@ class Run:
         if "SEED" in conf:
             die("SEED is set by the runner from the repeat number (sN runs with SEED N)")
         conf["SEED"] = repeat
+        # FIX-028: ideal sport assignment for RC2 (docs/s4-baselines.md section 6)
+        sport_plan = case.get("sport_plan", spec.get("sport_plan"))
+        self.sport_plan = resolve_input(sport_plan, "sport_plan") if sport_plan else None
+        if any(k in INPUT_KEYS for k in conf):
+            die(f"{sorted(INPUT_KEYS)} are set by the runner (use sport_plan)")
         template = resolve_input(spec.get("conf_template", ""), "conf_template")
         self.conf_template_sha = sha256(template)
         self.conf_inputs = {str(f): sha256(f) for f in [template] + files}
         self.conf_text = render_conf(template, conf, self.raw)
+        if self.sport_plan:
+            self.conf_text += f"SPORT_PLAN_FILE {self.raw / 'sport_plan.txt'}\n"
         if "ENABLE_MONITOR 1" in self.conf_text and "MON_END" not in self.conf_text:
             die("MON_END must be set when the monitors are enabled")
         self.conf_path = self.dir / "run.conf"
@@ -293,6 +304,8 @@ class Run:
         except FileExistsError:
             die(f"{self.dir} appeared while preparing; nothing in it was changed")
         (self.raw / "monitor").mkdir(parents=True)
+        if self.sport_plan:
+            (self.raw / "sport_plan.txt").symlink_to(self.sport_plan)
         if self.flow_file:     # linked, not copied (inference flow files reach 100+ MB); its hash is in the manifest
             (self.raw / "flow.txt").symlink_to(self.flow_file)
         else:
@@ -312,6 +325,8 @@ class Run:
             "workload_sha256": sha256(self.workload), "conf_template_sha256": self.conf_template_sha,
             "flow_file": str(self.flow_file) if self.flow_file else None,
             "flow_file_sha256": sha256(self.flow_file) if self.flow_file else None,
+            "sport_plan": str(self.sport_plan) if self.sport_plan else None,
+            "sport_plan_sha256": sha256(self.sport_plan) if self.sport_plan else None,
             "conf_inputs_sha256": self.conf_inputs,
             "spec": spec, "case_settings": self.case,
         }

@@ -3,7 +3,7 @@
 
     python3 SimAI-exp/workloads/generators/infer_flows.py --load 0.8 --steps 3 --out <dir> [--trace conv|code]
 
-Writes <dir>/flow.txt (DAG format), <dir>/flows.csv (what each line is), <dir>/requests.csv (one row per request
+Writes <dir>/flow.txt (DAG format), <dir>/flows.csv (what each line is), <dir>/coflows.txt (flow index, coflow; FIX-030), <dir>/requests.csv (one row per request
 whose KV transfer falls in the window, with its analytic prefill times) and <dir>/manifest.json.
 
 Deployment IN-128 (docs/scenario-plan.md 4.2) on a 16-server topology by default: prefill instances of 32 GPUs on
@@ -80,12 +80,23 @@ class Dag:
         self.meta.append(meta)
         return len(self.lines) - 1
 
-    def write(self, out):
+    def write(self, out, pg=None):
+        """pg: kind -> priority group (FIX-029, G5); 3 for kinds not listed."""
+        pg = pg or {}
         with open(out / "flow.txt", "w") as f:
             f.write(f"DAG {len(self.lines)}\n")
             for i, (src, dst, size, start, deps, delay) in enumerate(self.lines):
-                f.write(f"{i} {src} {dst} 3 100 {size} {start / 1e9:.9f} {len(deps)} "
+                f.write(f"{i} {src} {dst} {pg.get(self.meta[i].get('kind'), 3)} 100 {size} {start / 1e9:.9f} {len(deps)} "
                         + "".join(f"{d} " for d in deps) + f"{delay}\n")
+        # FIX-030: coflows for the Sincronia-style baseline (COFLOW_FILE): a KV transfer is one coflow per request; the
+        # dispatch (or combine) flows of one micro-batch of one layer in one step form one coflow
+        ids = {}
+        with open(out / "coflows.txt", "w") as f:
+            for i, ((src, dst, size, *_), m) in enumerate(zip(self.lines, self.meta)):
+                if size:
+                    key = (m.get("kind"), m.get("request")) if m.get("kind") == "kv" else \
+                        (m.get("kind"), m.get("step"), m.get("layer"), m.get("mb"))
+                    f.write(f"{i} {ids.setdefault(key, len(ids))}\n")
         keys = ["kind", "step", "layer", "mb", "request"]
         ports = collections.Counter()
         with open(out / "flows.csv", "w") as f:
@@ -169,6 +180,7 @@ def main():
     ap.add_argument("--no-kv", action="store_true", help="decode only")
     ap.add_argument("--prefill", default="0-31,32-63", help="GPU ranges of the prefill instances")
     ap.add_argument("--decode", default="64-127", help="GPU range of the decode instance (experts spread over it)")
+    ap.add_argument("--pg", default="", help="priority groups by kind, e.g. dispatch=1,combine=1,kv=3 (default 3)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
@@ -196,7 +208,10 @@ def main():
         decode(a, rng, dag, batch_mb)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    dag.write(out)
+    pg = {k: int(v) for k, v in (x.split("=") for x in a.pg.split(",") if x)}
+    if any(k not in ("kv", "dispatch", "combine") or not 1 <= v <= 7 for k, v in pg.items()):
+        ap.error("--pg takes kv, dispatch, combine with groups 1-7")
+    dag.write(out, pg)
     with open(out / "requests.csv", "w") as f:
         keys = ["request", "arrival_ns", "input", "output", "prefill_gpu", "prefill_start_ns", "prefill_end_ns",
                 "decode_gpu", "kv_bytes", "flow"]

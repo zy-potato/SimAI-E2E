@@ -44,7 +44,7 @@ python3 SimAI-exp/tools/run_experiment.py <exp-id> [--repeats 5] [--only a,b] [-
 python3 SimAI-runs/analysis/monitor.py <运行目录>
 
 # 测试
-python3 SimAI-exp/tests/runner/test_runner.py                       # 运行器回归，144 项，约 3 分钟
+python3 SimAI-exp/tests/runner/test_runner.py                       # 运行器回归，149 项，约 3 分钟
 python3 SimAI-exp/tests/regress/determinism.py <输出目录> --compare SimAI-exp/tests/regress/determinism-ref.txt  # 改 SimAI 后确认结果不变（约 30 秒）
 python3 SimAI-exp/tests/regress/determinism.py <输出目录> --save ref.txt     # 有意改变结果、或改了 base.conf / configs/cc 后：存新参考
 python3 SimAI-exp/tests/s2/net.py <输出目录>        # 网络层 N2–N4（PFC、ECN、ECMP），约 1 分钟
@@ -57,6 +57,12 @@ python3 SimAI-exp/tests/s3/dag.py <输出目录>        # 依赖驱动的注入�
 python3 SimAI-exp/tests/s3/infer.py <输出目录>      # 推理负载 I1–I4，约 10 分钟
 python3 SimAI-exp/tests/s3/train.py <输出目录> run --cc hpcc,dcqcn,timely --topo T-RO51_128g,T-ToR_128g   # 训练负载 18 个运行，约 4 小时
 python3 SimAI-exp/tests/s3/mixed.py <输出目录>      # 训推混合 M1–M3，约 1 小时
+python3 SimAI-exp/tests/s4/conn.py <输出目录>       # 持久连接 K1–K4（FIX-025，K1 对比注入流的修改前参考），约 20 分钟
+python3 SimAI-exp/tests/s4/rc2.py <输出目录>        # RC2 基线 Q1–Q4：多 QP、轮转、理想 sport 分配、线程数，约 50 分钟
+python3 SimAI-exp/tests/s4/prio.py <输出目录>       # 优先级 P1–P3（FIX-029），约 10 分钟
+python3 SimAI-exp/tests/s4/place.py <输出目录>      # 不连续放置 G1–G2（G9），约 30 分钟
+python3 SimAI-exp/tests/s4/fw.py <输出目录>         # RC3 框架层基线 F1–F4（FIX-030），约 15 分钟
+python3 SimAI-exp/tools/place_topology.py <拓扑> --servers 0-7,32-39 --out <新拓扑>   # 放置视图（放进 topo/placed/ 并写进其 gen.sh）
 python3 SimAI-runs/analysis/metrics.py <运行目录> [--flows <生成目录>]      # CCT、FCT 减速比、链路不均衡度
 python3 SimAI-runs/analysis/infer_metrics.py <生成目录> <运行目录>          # TTFT、TPOT、KV 传输
 python3 SimAI-exp/tools/check_topology.py SimAI-exp/topo/s1/T-*      # 拓扑静态检查
@@ -79,6 +85,7 @@ python3 SimAI-exp/tests/s1/s1.py <输出目录> [拓扑的绝对路径...]      
 | [docs/research-plan.md](docs/research-plan.md) | 研究计划、阶段里程碑、平台架构与一条流的生命周期 |
 | [docs/scenario-plan.md](docs/scenario-plan.md) | 拓扑与场景设计（含真实集群调研）、平台路线图 S1–S5、平台缺口 G1–G10 |
 | [docs/s1-topology.md](docs/s1-topology.md) | S1 拓扑定型的测试方案与结果 |
+| [docs/s4-baselines.md](docs/s4-baselines.md) | S4 其余基线：持久连接（F11）、RC2/RC3 基线、不连续放置的方案与验证 |
 | [docs/simai-fixes.md](docs/simai-fixes.md) | 全部 SimAI 修改（FIX-NNN）和待处理问题 |
 | [docs/git-guide.md](docs/git-guide.md) | 三层仓库的提交流程 |
 | `SimAI-exp/README.md`、`SimAI-runs/README.md` | 实验定义写法、运行器参数、结果目录与监控文件格式 |
@@ -89,7 +96,9 @@ python3 SimAI-exp/tests/s1/s1.py <输出目录> [拓扑的绝对路径...]      
 - `AS_SEND_LAT` 单位是 ns（FIX-003）。不设置时按 NCCL 的表取值；P0 实验在 spec 的 `env` 里设为 3000，写进 spec 才会记入 manifest。
 - `FLOW_FILE` 可注入点对点流（FIX-014），格式 `src dst pg dport size_bytes start_s`，可与集合通信负载同时运行；以 `DAG <n>` 开头时流可依赖前面的流，`size 0` 且 `src = dst` 的行是屏障（FIX-020）。运行器 spec 用 `flow_file` 指定。
 - 负载由 `SimAI-exp/workloads/generators/` 生成：`train_workload.py`（TR-D、TR-M）、`infer_flows.py`（IN，Azure 轨迹）；AICB 只作对照（`~/venvs/aicb-cpu`）。ns-3 路径不仿真 PP；负载的 `all_gpus` 小于拓扑时作业只占前 all_gpus 个 GPU（FIX-021）；集合通信按发起顺序执行（FIX-022）。
-- **多路径拓扑（T-ToR、T-RO25、T-RO51 跨 rail）上的集合通信结果暂不可信**：每步一个新 QP，多步流在同一条边上平分带宽（F11），S4 修 G4 之前不做这类实验。
+- **集合通信走持久连接**（FIX-025）：每个（通信器、通道、对端）一个 QP，sport 第一次使用时分配后不变，消息在 QP 上按序发送；`fct.txt` 中集合通信每行是一条消息（开始 = 提交时刻，含在 QP 上排队的时间）。F11 已解决，多路径拓扑上的集合通信可以做实验。注入流不变（每条流一个 QP）。
+- RC2/RC3 基线的开关都是配置键（spec 的 `conf`）：`QPS_PER_CONNECTION`、`QP_SPLIT`（FIX-028）；理想 sport 分配用 spec 的 `sport_plan`（另一次运行的 `raw/monitor/conn.txt`）；`PRIORITY_SCHED`、`COLL_PG`（FIX-029，注入流的 pg 在流文件里，`infer_flows.py --pg`）；`FW_SCHED 1/2` 及 `FW_CHUNK_BYTES`、`FW_CREDIT_BYTES`、`COFLOW_FILE`、`FW_TICK_NS`（FIX-030）。默认值下结果与 FIX-025 之后相同。细则见 `docs/s4-baselines.md`。
+- HPCC 与严格优先级组合时有优先级反转（INT 记录端口总队列）；网卡限速不补回被其他 QP 耽误的时间（待用户决定，HANDOFF 第 6 节）。
 - 误码率一律为 0：丢包后没有超时重传，流会卡住（待处理问题）。
 - 监控事件会改变仿真轨迹（不改变分布），对照组的监控设置必须相同。
 - 编译方式为 release 加断言（FIX-016，比 debug 快 5–6 倍，输出相同）；拓扑解析只认 A100/A800/H100/H800。

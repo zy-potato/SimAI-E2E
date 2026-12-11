@@ -41,6 +41,12 @@
 | FIX-022 | 同一通信组的各 rank 以不同顺序执行集合通信，多路径下相互等待而卡死（F10 之一） | 前端 | SimAI / `AstraSimNetwork.cc` | 已修复 | SimAI `555378b` | 2026-11-30 |
 | FIX-023 | PFC headroom 未计入包长，NVLink 端口偏小 | 前端 | SimAI / `common.h` | 已修复 | SimAI `555378b` | 2026-11-30 |
 | FIX-024 | NVSwitch 不发 PFC，NVLink incast 时丢包、流卡死（F10 之二） | 网络层 | ns-3 / `nvswitch-node` | 已修复 | ns-3 `312a719`（SimAI `555378b` 更新指针） | 2026-11-30 |
+| FIX-025 | 集合通信每步新建 QP、同一连接上的多步并发发送，“发送完成”在第一个包发出时就报告（F11 / G4） | 两层 | ns-3 / `rdma-hw`、`rdma-queue-pair`、`qbb-net-device`；SimAI / `entry.h`、`Sys.cc`、`NcclFlowModel`、`AstraNetworkAPI.hh` | 已修复（待提交） | — | 2026-12-10 |
+| FIX-026 | `Sys::boostedTick()` 读 `all_generators` 与其他线程删除已完成的 rank 竞争 | 前端 | SimAI / `Sys.cc`、`Sys.hh` | 已修复（待提交） | — | 2026-12-10 |
+| FIX-027 | `SendFlow` 末尾的日志在临界区外对共享 `std::map` 用 `operator[]`（插入），与其他线程的修改竞争 | 前端 | SimAI / `entry.h` | 已修复（待提交） | — | 2026-12-10 |
+| FIX-028 | 新增：RC2 基线——每连接多个 QP（`QPS_PER_CONNECTION`、`QP_SPLIT`）、理想 sport 分配（`SPORT_PLAN_FILE`、`CONN_OUTPUT_FILE`） | 两层 | ns-3 / `switch-node`、`rdma-hw`；SimAI / `common.h`、`entry.h`；根仓库运行器 | 已完成（待提交） | — | 2026-12-10 |
+| FIX-029 | 新增：优先级通道（G5）——网卡与交换机严格优先级（`PRIORITY_SCHED`）、集合通信的 pg（`COLL_PG`） | 两层 | ns-3 / `qbb-net-device`、`broadcom-egress-queue`；SimAI / `common.h`、`entry.h`；`infer_flows.py --pg` | 已完成（待提交） | — | 2026-12-10 |
+| FIX-030 | 新增：RC3 框架层基线——ByteScheduler 式发送调度（`FW_SCHED 1`）、Sincronia 式 coflow 排序（`FW_SCHED 2`） | 前端 | SimAI / `common.h`、`entry.h`；`infer_flows.py`（`coflows.txt`） | 已完成（待提交） | — | 2026-12-10 |
 
 ## 条目模板
 
@@ -1847,6 +1853,355 @@ void NVSwitchNode::CheckAndSendPfc(uint32_t inDev, uint32_t qIndex){
 void NVSwitchNode::CheckAndSendResume(uint32_t inDev, uint32_t qIndex){ /* 同 SwitchNode */ }
 ```
 
+## FIX-025 集合通信每步新建 QP、同一连接上的多步并发发送，“发送完成”在第一个包发出时就报告（F11 / G4）
+
+> 状态：已修复（待提交） ｜ 仓库与提交：ns-3-alibabacloud-e2e、SimAI 待提交 ｜ 日期：2026-12-10 ｜ 验证：见第 5 节；设计与测试见 `docs/s4-baselines.md`
+
+### 1. 标题
+
+前端为集合通信的每条流（环的每一步、每个 chunk）新建一个 QP 和新的 sport，同一对 GPU、同一通道上收到几步数据就同时开几个 QP 发出去；“发送完成”在流的第一个数据包发出时就报告。真实 NCCL 每个通道对每个对端只有一个连接（QP 与 sport 固定），消息在连接上按提交顺序发送。
+
+### 2. 出错位置
+
+1. SimAI `astra-sim/network_frontend/ns3/entry.h` `SendFlow()`：每条流 `portNumber[src][dst]++` 取新 sport、装一个新的 `RdmaClient`（新 QP）。
+2. SimAI `astra-sim/system/collective/NcclFlowModel.cc` `PacketReceived` 分支：收到上一步后对下一步直接 `insert_packets`，不检查 `pQps->peer_qps`（按连接串行的忙标志只在集合通信开始时用于同一通道的后续 chunk）。
+3. ns-3 `qbb-net-device.cc` `TransmitStart()` / `SwitchAsHostTransmitStart()`：对 `60 < 包长 < 9000` 的包调用发送回调；`rdma-hw.cc` `SendPacketComplete()` 对每个这样的包都报告发送完成；前端 `send_finish()` 在一条流第一次收到回调时就通知 astra-sim（`is_sending_finished`）。
+
+### 3. 出错原因
+
+上游的“发送完成”依赖 9000 字节的包长：只有一条流最后那个不满的包小于 9000（流长恰为 9000 的整数倍时永远不报告）。S2 按 RoCE MTU 把 `PACKET_PAYLOAD_SIZE` 改为 4096（`docs/s2-network.md`）后，每个数据包都小于 9000，第一个包发出就报告发送完成，`peer_qps` 的串行也随之失效。加上第 2 点，环上某个 rank 只要先收到了几步，就同时向下一个 rank 开几个 QP，各 QP 在网卡上轮转、平分带宽。单一路径上各 rank 步调一致，几乎不出现；多路径上各边速度不同，就扎堆。
+
+### 4. 出错后果
+
+实测（2026-12-10，DCQCN，单个 DP ReduceScatter 352 MB，16 个 rank，SEED 1）：T-ToR_128g 上同一对 GPU 的相邻两步流有 1118/1792 次时间重叠（后一步最早在前一步开始后 40 ns 开始），窗口 36.98 ms，是 T-RO51_128g（7.21 ms，0 次重叠）的 5.13 倍；ECMP 冲突本身只解释约 3 倍（F11，`docs/s3-workload.md` 7.4 节）。T-ToR 训练矩阵（TR-D 4.05–5.70 倍估算）因此偏慢。另：每步换一个 sport，同一连接的各步走不同路径，“冲突逐轮重复”无法复现，RC2（发送端选 sport）无从谈起。单一路径（T-RO51 同 rail）的结果基本不受影响（见第 5 节）。注入流不受影响。
+
+### 5. 修改方案
+
+- **连接**（SimAI）：`Sys.cc` 把集合通信的通信器（`comm_ps`：TP/DP/EP/DP_EP…）传给 NcclFlowModel，写入新字段 `ncclFlowTag.comm`。前端按（源、目的、通信器、通道、NVLS）建立连接，第一次使用时从 `portNumber` 取 sport（跳过注入流的端口，同 FIX-020），之后不变。每条流在 `send_lat` 之后由 `conn_post` 提交到连接的 QP（`RdmaHw::PostMessage`），不再装 `RdmaClient`。前端按（sport、源、目的）记录已提交、未发送完 / 未确认的消息的 flowTag 队列（替代 `sender_src_port_map`）。
+- **按序**（ns-3）：`RdmaQueuePair` 增加消息队列。`PostMessage` 在该 QP 还有未确认数据时把消息追加到它的字节流末尾（sport、CC 状态、序号、接收端 QP 都延续）；否则照旧新建 QP（同一个 sport，从线速开始，与原来每条流的行为相同）。包不跨消息（每条消息单独分段，最后一个包可以不满），与 RDMA 的 WQE 一致。
+- **完成**（ns-3 + SimAI）：每条消息最后一个包发出时报告发送完成（`SendPacketComplete` 只看 UDP 数据包，按 `seq + MTU >= 消息末尾` 判定；去掉 9000 字节的条件）；ACK 越过消息末尾时报告该消息完成（`MsgComplete`；最后一条照旧走 `QpComplete`，删除 QP）。`fct.txt` 每条消息一行：大小为消息大小，开始时刻为提交时刻（对追加的消息，含在 QP 上排队的时间）。接收端 QP 只在整个 QP 结束时删除（`receiver_qp_finish` 的 `qp_done`）。
+- `SendPacketComplete` 的序号由 32 位改为 64 位。注入流（FLOW_FILE）不经过 `PostMessage`，行为不变。
+
+验证：见 `docs/s4-baselines.md` 第 5 节（`tests/s4/conn.py` K1–K4 等）。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码（entry.h SendFlow，节选）
+  uint32_t port = portNumber[src][dst]++;
+  ...
+  sender_src_port_map[make_pair(port, make_pair(src, dst))] = request->flowTag;
+  ...
+  RdmaClientHelper clientHelper(pg, serverAddress[src], serverAddress[dst], port, dport, real_PacketCount, ...);
+  ApplicationContainer appCon = clientHelper.Install(n.Get(src));
+  appCon.Start(NanoSeconds(send_lat));
+
+// 原代码（qbb-net-device.cc，两处）
+				if(p->GetSize()<9000&&p->GetSize()>60){	//增加判断当前packet是否是ack报文的逻辑。
+// 原代码（rdma-hw.cc SendPacketComplete）
+	uint32_t seq = ch.udp.seq;
+	Ptr<RdmaQueuePair> qp = GetQp(ch.dip, port, qIndex);
+	if (qp == NULL) return 0;
+	...
+	SendComplete(qp);
+```
+
+```cpp
+// 修复后（entry.h SendFlow，节选）
+  std::vector<uint16_t> &c = conn_ports[std::make_tuple(src, dst, request->flowTag.comm, request->flowTag.channel_id,
+                                                        (int)request->flowTag.nvls_on)];
+  while (c.size() < _QPS_PER_CONNECTION_)
+    c.push_back(alloc_port(src, dst));
+  ...
+  Simulator::ScheduleWithContext(src, NanoSeconds(send_lat), &conn_post, src, dst, real_PacketCount, port, nvls_on,
+                                 request->flowTag);
+// conn_post: conn_unsent / conn_unacked[(sport, (src, dst))].push_back(tag); rdma->m_rdma->PostMessage(...)
+
+// 修复后（rdma-hw.cc）
+void RdmaHw::PostMessage(...){
+	Ptr<RdmaQueuePair> qp = GetQp(dip.Get(), sport, pg);
+	if (qp == NULL){ AddQueuePair(src, dest, 0, size, pg, sip, dip, sport, dport, win, baseRtt, notifyFinish, ...); return; }
+	qp->m_size += size;
+	qp->m_msgs.push_back({qp->m_size, size, Simulator::Now(), notifyFinish});
+	m_nic[GetNicIdxOfQp(qp)].dev->TriggerTransmit();
+}
+// SendPacketComplete: if (ch.l3Prot != 0x11) return 0; ... the front unsent message m:
+	if (seq < m.end - m.size || seq + m_mtu < m.end) return 0;
+	qp->m_msgsSent++; qp->m_cbMsgSize = m.size; qp->m_cbMsgStart = m.start; SendComplete(qp);
+// ReceiveAck:
+		while (qp->m_msgs.size() > 1 && qp->snd_una >= qp->m_msgs.front().end)
+			MsgComplete(qp);
+		if (qp->IsFinished()) QpComplete(qp);
+// GetNxtPacket:
+	uint64_t payload_size = qp->MsgEnd(qp->snd_nxt) - qp->snd_nxt;
+// qbb-net-device.cc（两处）
+				if(p->GetSize()>60){	// FIX-025: every data packet; RdmaHw::SendPacketComplete picks each message's last one
+```
+
+## FIX-026 `Sys::boostedTick()` 读 `all_generators` 与其他线程删除已完成的 rank 竞争
+
+> 状态：已修复（待提交） ｜ 仓库与提交：SimAI 待提交 ｜ 日期：2026-12-10 ｜ 验证：结果不变（`determinism.py --compare`、`tests/s4/conn.py` K1）
+
+### 1. 标题
+
+`boostedTick()`（astra-sim 取当前时间）先读 `all_generators[0]`，为空时再找第一个非空的 `Sys`，然后解引用它的 `NI`。多线程（MTP）下，另一个 LP 的线程可能正好在删除这个 `Sys`（该 rank 的负载已结束，`Sys::~Sys` 先把 `all_generators[id]` 置空再释放），检查与使用之间没有锁。
+
+### 2. 出错位置
+
+SimAI `astra-sim/system/Sys.cc` `Sys::boostedTick()`；`Sys::~Sys()`（`all_generators[id + npu_offset] = nullptr` 及其后的释放）。
+
+### 3. 出错原因
+
+读代码发现的检查-使用竞争（TOCTOU）。各 rank 的 `NI->sim_get_time()` 在 ns-3 前端都返回 `Simulator::Now()`，与取哪个 `Sys` 无关；只是借 `Sys` 拿一个 `NI`。
+
+### 4. 出错后果
+
+推导：有 rank 已结束、其他 rank 还在运行时，偶发的释放后使用（段错误或读到错误时间）。实测：2026-12-10 `platform.py` L2 的 `ar_tp8` 出现一次段错误（rank 0 已打印结束报告，最后 176 条流的 `fct.txt` 行未写出，`meta.csv` 为空），之后同一负载在新旧二进制上各 12 次、高负载 gdb 下 24 次都没有复现，**不能确认这次段错误就是此竞争所致**；随后发现的 FIX-027（不加锁地往共享 map 插入）能同时解释段错误和卡住，可能性更大。崩溃的运行状态为非 `finished`，运行器和测试会判失败，不会静默。
+
+### 5. 修改方案
+
+`Sys` 构造时（仿真开始前、逐个构造，无并发）把第一个 `NI` 记为 `Sys::clock_NI`（网络对象在 `main` 中创建、从不删除），`boostedTick()` 用它取时间；原逻辑保留为 `clock_NI` 为空时的后备。时间值与原来相同，结果不变（`determinism.py --compare` 三种 CC 与 FIX-025 后的参考相同，K1 5/5 相同）。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码
+Tick Sys::boostedTick() {
+  Sys* ts = all_generators[0];
+  if (ts == nullptr) { /* 找第一个非空的 */ }
+  timespec_t tmp = ts->NI->sim_get_time();
+  Tick tick = tmp.time_val / CLOCK_PERIOD;
+  return tick + offset;
+}
+```
+
+```cpp
+// 修复后
+AstraNetworkAPI* Sys::clock_NI = nullptr;          // Sys.hh: static AstraNetworkAPI* clock_NI;
+Sys::Sys(...) { ... this->NI = NI; if (clock_NI == nullptr) clock_NI = NI; ... }
+Tick Sys::boostedTick() {
+  if (clock_NI != nullptr) {
+    Tick tick = clock_NI->sim_get_time().time_val / CLOCK_PERIOD;
+    return tick + offset;
+  }
+  Sys* ts = all_generators[0];  // 原逻辑，作后备
+  ...
+}
+```
+
+## FIX-027 `SendFlow` 末尾的日志在临界区外对共享 `std::map` 用 `operator[]`（插入），与其他线程的修改竞争
+
+> 状态：已修复（待提交） ｜ 仓库与提交：SimAI 待提交 ｜ 日期：2026-12-10 ｜ 验证：结果不变（`determinism.py --compare`、`tests/s4/conn.py` K1）
+
+### 1. 标题
+
+`SendFlow()` 每发一条流，都在临界区之外执行一条调试日志，其参数 `waiting_to_notify_receiver[(tag_id, src, dst)]` 用 `operator[]` 读一个全局 `std::map`；键不存在时会插入新节点。其他 LP 的线程同时在临界区内对同一个 map 插入、删除。
+
+### 2. 出错位置
+
+SimAI `astra-sim/network_frontend/ns3/entry.h` `SendFlow()` 最后一行（修复前 HEAD 第 348 行）：
+
+`NcclLog->writeLog(NcclLogLevel::DEBUG, "waiting_to_notify_receiver ...", ..., waiting_to_notify_receiver[std::make_pair(request->flowTag.tag_id, std::make_pair(src, dst))]);`
+
+### 3. 出错原因
+
+上游代码。日志级别为 DEBUG、实际不输出，但参数照样求值。键用的是 `tag_id`（不是记账用的 `current_flow_id`），所以多数时候键不存在，每次都插入一个值为 0 的无用节点；这一插入不加锁，与 `qp_finish` / `SendFlow` 在临界区内的插入、删除构成数据竞争。`std::map`（红黑树）被并发修改后可能指针错乱，表现为段错误或在树中死循环。
+
+### 4. 出错后果
+
+推导：多线程时偶发段错误或卡死。实测：2026-12-10 `platform.py` L2 出现 2 次段错误（`ar_tp8`、`ag_tp8`，都在仿真中途或 rank 陆续结束时）和 1 次卡死（`ar_dp_tp1`，20 分钟无输出）；同一配置是确定的，卡死不可能来自仿真逻辑。专门复现（同负载 132 次，含高负载、gdb、SIGSEGV 栈打印）没有再出现，**不能逐次确认就是这里**，但这是前端里唯一一处在临界区外修改共享容器的代码（已逐一检查 `entry.h`、`AstraSimNetwork.cc` 的全局容器访问）。无用节点在逻辑上不影响记账（`is_receive_finished` 只对 `current_flow_id` 的键计数），所以去掉后结果不变。出错的运行都不静默（非 `finished`）。
+
+### 5. 修改方案
+
+日志移进前面的临界区，打印本次递增后的计数（`++waiting_to_notify_receiver[(current_flow_id, src, dst)]` 的返回值），不再读 `tag_id` 的键。验证：`determinism.py --compare` 三种 CC、1/8 线程与参考相同；K1 5/5 相同。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码
+    waiting_to_notify_receiver[std::make_pair(request->flowTag.current_flow_id,std::make_pair(src,dst))]++;
+    cs.ExitSection();
+  }
+  NcclLog->writeLog(NcclLogLevel::DEBUG,"waiting_to_notify_receiver  current_flow_id  %d src  %d dst  %d count  %d",request->flowTag.current_flow_id,src,dst,waiting_to_notify_receiver[std::make_pair(request->flowTag.tag_id,std::make_pair(src,dst))]);
+```
+
+```cpp
+// 修复后
+    int waiting = ++waiting_to_notify_receiver[std::make_pair(request->flowTag.current_flow_id,std::make_pair(src,dst))];
+    cs.ExitSection();
+    NcclLog->writeLog(NcclLogLevel::DEBUG,"waiting_to_notify_receiver  current_flow_id  %d src  %d dst  %d count  %d",request->flowTag.current_flow_id,src,dst,waiting);
+  }
+```
+
+## FIX-028 新增：RC2 基线——每连接多个 QP（`QPS_PER_CONNECTION`、`QP_SPLIT`）、理想 sport 分配（`SPORT_PLAN_FILE`、`CONN_OUTPUT_FILE`）
+
+> 状态：已完成（待提交） ｜ 仓库与提交：ns-3-alibabacloud-e2e、SimAI、根仓库待提交 ｜ 日期：2026-12-10 ｜ 验证：`tests/s4/rc2.py`；默认设置下结果不变（`determinism.py --compare`、K1）
+
+### 1. 标题
+
+在 FIX-025 的持久连接上加 RC2 的两个基线（`docs/s4-baselines.md` 第 6 节）：静态多 QP（QP 扩展）与理想 sport 分配（参考上界）。
+
+### 2. 出错位置
+
+不是错误，是新功能。原来的 `_QPS_PER_CONNECTION_` 是编译期宏（值 1），不能在实验中切换；也没有办法按路径选 sport。
+
+### 3. 出错原因
+
+—
+
+### 4. 出错后果
+
+—（不加则 RC2 只有普通 ECMP 一个基线，没有 QP 扩展和上界可比。）
+
+### 5. 修改方案
+
+- 配置键（`common.h`）：`QPS_PER_CONNECTION`（1–256，默认 1）、`QP_SPLIT`（1：每条消息平分到各 QP，每份至少 1 字节，与原宏的切分相同；0：整条消息轮流放到各 QP）、`SPORT_PLAN_FILE`、`CONN_OUTPUT_FILE`。
+- 前端（`entry.h`）：连接改为结构体（各 QP 的 sport 与累计字节、轮转计数）；`write_connections()` 在正常结束时写出每个连接每个 QP 的 `src dst comm channel nvls qp sport bytes`；`plan_sports()` 在仿真开始前读计划文件，按字节从大到小给每个跨服务器的 QP 在 32768 起 256 个空闲 sport 中选一个，使路径上加入后负载最大的链路最小（并列时取路径总负载小、sport 小的）；路径由 `conn_path()` 按网卡选口与各交换机的 ECMP 逐跳推出。计数器分配的 sport 跳过计划用过的 sport。
+- ns-3：两个只读查询，计算与转发时相同——`SwitchNode::EcmpEgress(sip, dip, sport, dport)`（同 `GetOutDev` 的 UDP 情形）、`RdmaHw::NicIdxFor(...)`（同 `GetNicIdxOfQp`）。不改变转发。
+- 运行器：`CONN_OUTPUT_FILE` 固定为 `raw/monitor/conn.txt`；spec / case 的新键 `sport_plan`（计划文件，链接为 `raw/sport_plan.txt`、哈希记入 manifest，同一批次中变了会拒绝追加；`SPORT_PLAN_FILE` 不能写在 `conf` 里）。
+
+验证：见 `docs/s4-baselines.md` 第 6 节。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码（entry.h）
+#define _QPS_PER_CONNECTION_  1
+  uint64_t PacketCount=((maxPacketCount+_QPS_PER_CONNECTION_-1)/_QPS_PER_CONNECTION_);
+  for(int index = 0 ;index<_QPS_PER_CONNECTION_;index++){ ... }
+```
+
+```cpp
+// 修复后（entry.h，节选）
+    Conn &c = conns[key];
+    while (c.ports.size() < qps_per_conn) {
+      auto it = sport_plan.find(std::tuple_cat(key, std::make_tuple((int)c.ports.size())));
+      c.ports.push_back(it != sport_plan.end() ? it->second : alloc_port(src, dst));
+      c.bytes.push_back(0);
+    }
+    if (qp_split) { /* K 份，每份 ceil(size/K)，至少 1 字节 */ }
+    else { uint32_t k = c.next++ % qps_per_conn; parts.push_back({c.ports[k], size}); }
+// switch-node.cc
+int SwitchNode::EcmpEgress(uint32_t sip, uint32_t dip, uint16_t sport, uint16_t dport){
+	auto entry = m_rtTable.find(dip);
+	if (entry == m_rtTable.end()) return -1;
+	... buf.u32[2] = sport | ((uint32_t)dport << 16);
+	return nexthops[EcmpHash(buf.u8, 12, m_ecmpSeed) % nexthops.size()];
+}
+```
+
+## FIX-029 新增：优先级通道（G5）——网卡与交换机严格优先级（`PRIORITY_SCHED`）、集合通信的 pg（`COLL_PG`）
+
+> 状态：已完成（待提交） ｜ 仓库与提交：ns-3-alibabacloud-e2e、SimAI、根仓库待提交 ｜ 日期：2026-12-10 ｜ 验证：`tests/s4/prio.py` 12/12；默认设置下结果不变（`determinism.py --compare`、K1）
+
+### 1. 标题
+
+RC3 需要多优先级：pg 来自流属性，网卡按优先级调度。原来集合通信的 pg 写死为 3；网卡在所有 QP 之间轮转、不看 pg；交换机数据队列 1–7 也只轮转（待处理问题“数据流的 PG 写死为 3”）。
+
+### 2. 出错位置
+
+SimAI `entry.h`（集合通信 pg = 3）；ns-3 `qbb-net-device.cc` `RdmaEgressQueue::GetNextQindex()`、`broadcom-egress-queue.cc` `BEgressQueue::DoDequeueRR()`。
+
+### 3. 出错原因
+
+上游只做了单一优先级的数据流。
+
+### 4. 出错后果
+
+“静态双优先级”等 RC3 基线做不了；注入流虽能写 pg（FIX-014），但网卡不按 pg 调度，交换机各队列平分。
+
+### 5. 修改方案
+
+- `PRIORITY_SCHED`（默认 0）：为 1 时 `RdmaEgressQueue::s_strictPriority`、`BEgressQueue::s_strictPriority` 置位——网卡在可发送（未暂停、有数据、未受窗口限制、到了可发时刻）的 QP 中选 pg 最小者，按原轮转顺序取第一个；交换机在队列 1–7 中选最小的非空、未暂停队列（队列 0 仍最先）。为 0 时代码路径与原来相同。
+- `COLL_PG`（1–7，默认 3）：集合通信流的 pg（`conn_post`、理想 sport 分配的选口）。
+- `infer_flows.py --pg kind=pg,...`：推理负载按类别（`kv`、`dispatch`、`combine`）写 pg，默认全为 3（输出与原来相同）。
+
+验证：DCQCN、TIMELY 下严格优先级使高优先级流按独立完成时间完成（网卡、交换机两处，减速比 1.99/2.39/3.06 → 1.00）；`COLL_PG 2` 的集合通信只进队列 2。HPCC 的两个现象见 `docs/s4-baselines.md` 第 7 节（INT 记录端口总队列，优先级反转；网卡限速不补回等待时间）。默认设置：`determinism.py --compare` 相同，K1 5/5 相同。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码（qbb-net-device.cc GetNextQindex）
+			if (!paused[qp->m_pg] && qp->GetBytesLeft() > 0 && !qp->IsWinBound()){
+				if (m_qpGrp->Get(idx)->m_nextAvail.GetTimeStep() > Simulator::Now().GetTimeStep()) //not available now
+					continue;
+				res = idx;
+				break;
+// 原代码（broadcom-egress-queue.cc DoDequeueRR）
+			if (!found)
+			{
+				for (qIndex = 1; qIndex <= qCnt; qIndex++) { /* round robin */ }
+```
+
+```cpp
+// 修复后
+				if (s_strictPriority){ // FIX-029: keep the first QP (in RR order) of the smallest pg
+					if (res < 0 || qp->m_pg < m_qpGrp->Get(res)->m_pg)
+						res = idx;
+					continue;
+				}
+				res = idx;
+				break;
+// broadcom-egress-queue.cc
+			if (!found && s_strictPriority) // FIX-029
+			{
+				for (qIndex = 1; qIndex < qCnt; qIndex++)
+					if (!paused[qIndex] && m_queues[qIndex]->GetNPackets() > 0) { found = true; break; }
+			}
+			else if (!found) { /* round robin，同原来 */ }
+```
+
+## FIX-030 新增：RC3 框架层基线——ByteScheduler 式发送调度（`FW_SCHED 1`）、Sincronia 式 coflow 排序（`FW_SCHED 2`）
+
+> 状态：已完成（待提交） ｜ 仓库与提交：SimAI、根仓库待提交 ｜ 日期：2026-12-10 ｜ 验证：`tests/s4/fw.py` 11/11；默认设置下结果不变
+
+### 1. 标题
+
+RC3 的两个框架层基线（`docs/s4-baselines.md` 第 9 节）。
+
+### 2. 出错位置
+
+不是错误，是新功能（前端 `entry.h`：注入流的开始、`SendFlow`、`qp_finish`；`common.h` 配置键）。
+
+### 3. 出错原因
+
+—
+
+### 4. 出错后果
+
+—（不加则 RC3 只有网卡轮转与静态双优先级两个基线。）
+
+### 5. 修改方案
+
+- 配置：`FW_SCHED`（0 默认不变；1 ByteScheduler 式；2 Sincronia 式）、`FW_CHUNK_BYTES`、`FW_CREDIT_BYTES`、`COFLOW_FILE`、`FW_TICK_NS`、`SINC_LOG_FILE`。
+- `FW_SCHED 1`：每个 GPU 一个门（`FwGate`，状态只在该 GPU 的 LP 上读写）。注入流就绪（`fw_ready`，替代 RdmaClient / `dag_start`）、集合通信消息在 `send_lat` 之后（`fw_coll`，替代 `conn_post`）进门；`fw_release` 按（类别优先级，就绪序号）放行，注入流切块提交到流自己的 QP（`PostMessage`，网络 pg 3），集合通信整条走 `conn_post`（网络 pg 3）；完成时扣回信用，并在新的零延迟事件中继续放行（完成回调在 `QpComplete` 之内，QP 尚未删除）。注入流的块全部确认后才算流完成（DAG 子流、`injected_left`），`fct.txt` 写一行整条流。
+- `FW_SCHED 2`：`sinc_tick` 是公共 LP 上的周期事件；就绪的流先进 `sinc_pending`（加锁），每个 tick 按流号排序后激活其 coflow、在有新就绪或有 coflow 结束时用 BSSI 重新排序，并以名次对应的 pg 在源 GPU 的 LP 上整条提交（`sinc_post`）；流完成时从其 coflow 的端口需求中扣除（`sinc_done`）。要求 `PRIORITY_SCHED 1`。
+- `infer_flows.py` 另写 `coflows.txt`（流号 → coflow）。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码（entry.h）
+void dag_start(uint32_t i) { ... rdma->AddQueuePair(...); }
+    Simulator::ScheduleWithContext(src, NanoSeconds(send_lat), &conn_post, ...);
+```
+
+```cpp
+// 修复后（节选）
+void dag_start(uint32_t i) {
+  if (fw_sched) { fw_ready(i); return; }
+  ...
+}
+    Simulator::ScheduleWithContext(src, NanoSeconds(send_lat), fw_sched == 1 ? &fw_coll : &conn_post, ...);
+void fw_release(int src) {
+  FwGate &g = fw_gates[src];
+  while (g.inflight < fw_credit && !g.q.empty()) { /* 最高类别、最早就绪者：整条消息或一块 */ }
+}
+// qp_finish（集合通信）与 fw_flow_acked（注入流的块）:
+    fw_gates[src].inflight -= bytes;
+    Simulator::Schedule(Time(0), &fw_release, (int)src);
+```
+
 ---
 
 ## 待处理问题
@@ -1855,10 +2210,12 @@ void NVSwitchNode::CheckAndSendResume(uint32_t inDev, uint32_t qIndex){ /* 同 S
 
 | 问题 | 位置 | 影响 | 计划 |
 | --- | --- | --- | --- |
+| 网卡限速不补回被其他 QP 的包耽误的时间（2026-12-10） | ns-3 `rdma-hw.cc` `UpdateNextAvail()`：下一个包的可发时刻 = 本包实际开始 + 间隔（HPCC 原版语义，FIX-018 保留） | 实测（`tests/s4/prio.py` P1，HPCC，`PRIORITY_SCHED 1`）：高优先级 QP 速率约 393 Gbps 时实得 293 Gbps——每次间隔里插发一个低优先级包，等待不补回。真实网卡的令牌桶会攒下等待期间的令牌。轮转时只改变多个 QP 之间的分配、网卡总利用率不变；严格优先级下削弱优先级。DCQCN、TIMELY 无拥塞时以线速发送，不受影响 | **待用户决定**（HANDOFF 第 6 节）：改为令牌桶式限速（突发一个包）会改变所有“一个网卡多个限速 QP”场景的基线结果，需重做 S2 的相关验证；RC3 开始前要定 |
+| 偶发：一次段错误、一次卡住（2026-12-10，同一批 `platform.py` L2，FIX-025 之后、FIX-026 之前的二进制） | 最可能是 FIX-027（另见 FIX-026），未能逐次确认。`ar_tp8` 段错误见 FIX-026；后来 `ag_tp8` 又有一次段错误（FIX-026 之后、FIX-027 之前）；`ar_dp_tp1`（T-RO51，128 GPU 环）在完成 25,199/260,096 条流后 20 分钟无任何输出，1200 秒超时 | 两者都不静默（非 `finished`，测试判失败）。同一配置是确定的，所以卡住只能来自线程间的竞争或死锁，不是仿真逻辑。之后单独重跑：`ar_tp8` 新旧二进制共 48 次（含 24 次高负载 gdb）、`ar_dp_tp1` 新旧各 1 次，全部正常完成；`ar_dp_tp1` 在 FIX-025+026 上 1.863 ms 完成 | 继续观察：再出现时保留运行目录，卡住时用 `gdb -p`（需 root 或 `ptrace_scope=0`）取全部线程的栈；S5 的批量运行统计出现率 |
 | 512 GPU 单个 Ring 组仍跑不了 | 负载本身：全部 GPU 一个组做 Ring AllReduce，流数约与 GPU 数的平方成正比，每条流约 2.4 KB | FIX-012 去掉了 2.5 GB 基础占用（16 GPU 由 2.6 GB 降到 0.2 GB）。单 Ring 组 512 GPU 约 840 万条流，仍需约 20 GB；分层并行组（TP=8 机内 + DP 跨机）512 GPU 可以跑，见“FIX-009 至 FIX-012 的验证”。2026-11-02 的单 Ring 512 GPU 测试曾耗尽内存导致整机卡顿，**本机跑大规模仿真必须加内存硬上限并禁用交换** | 512 GPU 实验用分层并行组；确实需要单 Ring 组时到大内存服务器上跑 |
 | 丢包后没有超时重传，流会永远卡住 | ns-3 `rdma-hw.cc`：只有收到乱序包时发 NACK 的 go-back-N，没有任何重传定时器 | 实测（FIX-013 之后，P0 拓扑，DCQCN）：`ERROR_RATE_PER_LINK 1e-4` 时运行卡住，只完成 3,742/7,680 条流；1e-5 时 SEED 1、3 跑完，SEED 2 卡住。推导：丢掉一条流的最后一个数据包，或丢掉 ACK/NACK 后，发送端再也收不到触发重传的信号 | 本项目在无损 RoCE（PFC）下实验，误码率一律为 0，不受影响。要做丢包实验，先按网卡的重传超时（RoCE 的 local ACK timeout）加超时重传，并登记为新条目 |
-| **每条流（每个 chunk / 每步）都新建一个 QP，sport 递增**（F11，2026-12-02 补充实测） | `entry.h` `SendFlow` | 建模偏差：① 与 NCCL 持久 QP 不符，“ECMP 冲突逐轮重复”无法如实复现；② **多路径下同一条边上的多步流平分带宽、扎堆，环形集合通信慢 4–5 倍**：T-ToR_128g 上单个 352 MB DP ReduceScatter 是 T-RO51 的 4.4–5.1 倍，ECMP 冲突只解释约 2.9 倍；每条边只在 1/4 的时间有流，66% 的忙碌时间同一条边上有 2–9 步的流（`docs/s3-workload.md` 7.4 节） | **S4 第一项**（G4）：每个（源、目的、通道）一个持久 QP，按序发送、sport 固定；修好之前不做多路径拓扑上的集合通信实验 |
-| 数据流的 PG 写死为 3；交换机队列 1–7 只有轮询 | `entry.h` `SendFlow`、`broadcom-egress-queue.cc` | 内容三的网卡侧调度不受影响；“3 级队列”和“静态双优先级”基线做不了 | 随 FlowAttr 通道一起实现 |
+| ~~每条流（每个 chunk / 每步）都新建一个 QP，sport 递增~~（F11） | `entry.h` `SendFlow` | 已转为 FIX-025（2026-12-10） | — |
+| ~~数据流的 PG 写死为 3；交换机队列 1–7 只有轮询~~ | | 已转为 FIX-029（2026-12-10） | — |
 | NVLS 配跨服务器的 GPU 组时一条流都不发 | SimCCL / 前端 | 实测：`AS_NVLS_ENABLE=1`、16 GPU 组（2 台服务器）；现在返回 2 而不是假成功。8 GPU 组正常 | 用到时再查；实验不要这样配置 |
 | `SimAI.log` 写到 `/etc/astra-sim/`，目录不存在时日志被禁用 | `MockNcclLog.h` `LOG_PATH` | 只丢调试日志，不影响结果 | 需要调试日志时再改 |
 | ns-3 路径不仿真 PP（2026-11-27，S3 调查） | `Sys.cc` `mock_nccl_grobal_group_init()`、`mock_nccl_comms_init()` 写死 `PP_size = 1`；SimCCL 的 PP 组为空；`pp_comm` 只进结束时的解析报告 | `pp > 1` 的负载没有 PP 流量，且 DP 组按 `all_gpus/TP` 划分（比真实大 PP 倍） | 不修；S3 的生成器只产出 `pp: 1`（`docs/s3-workload.md` 第 2 节） |
