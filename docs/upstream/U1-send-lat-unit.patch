@@ -1,0 +1,28 @@
+diff --git a/astra-sim-alibabacloud/astra-sim/network_frontend/ns3/entry.h b/astra-sim-alibabacloud/astra-sim/network_frontend/ns3/entry.h
+index 8537176..a777345 100644
+--- a/astra-sim-alibabacloud/astra-sim/network_frontend/ns3/entry.h
++++ b/astra-sim-alibabacloud/astra-sim/network_frontend/ns3/entry.h
+@@ -167,3 +167,3 @@ void SendFlow(int src, int dst, uint64_t maxPacketCount,
+   }
+-  // AS_SEND_LAT env var overrides everything (highest priority, for A/B experiments)
++  // AS_SEND_LAT env var overrides everything (highest priority, for A/B experiments). Unit: ns, as the tables above.
+   const char* send_lat_env = std::getenv("AS_SEND_LAT");
+@@ -172,4 +172,8 @@ void SendFlow(int src, int dst, uint64_t maxPacketCount,
+       send_lat = std::stoi(send_lat_env);
+-    } catch (const std::invalid_argument& e) {
++    } catch (const std::exception& e) {
++      send_lat = -1;
++    }
++    if (send_lat < 0) {
+       NcclLog->writeLog(NcclLogLevel::ERROR,"send_lat set error");
++      std::cerr << "AS_SEND_LAT must be a non-negative integer in ns, got: " << send_lat_env << std::endl;
+       exit(-1);
+@@ -177,3 +181,2 @@ void SendFlow(int src, int dst, uint64_t maxPacketCount,
+   }
+-  send_lat *= 1000; // ns → ps (ns3 Time unit)
+   flow_input.idx++;
+@@ -194,3 +197,3 @@ void SendFlow(int src, int dst, uint64_t maxPacketCount,
+     ApplicationContainer appCon = clientHelper.Install(n.Get(src));
+-    appCon.Start(Time(send_lat));
++    appCon.Start(NanoSeconds(send_lat));  // the simulator's time resolution is 1 ns: Time(send_lat * 1000) was microseconds
+     waiting_to_sent_callback[std::make_pair(request->flowTag.current_flow_id,std::make_pair(src,dst))]++;

@@ -41,12 +41,13 @@
 | FIX-022 | 同一通信组的各 rank 以不同顺序执行集合通信，多路径下相互等待而卡死（F10 之一） | 前端 | SimAI / `AstraSimNetwork.cc` | 已修复 | SimAI `555378b` | 2026-11-30 |
 | FIX-023 | PFC headroom 未计入包长，NVLink 端口偏小 | 前端 | SimAI / `common.h` | 已修复 | SimAI `555378b` | 2026-11-30 |
 | FIX-024 | NVSwitch 不发 PFC，NVLink incast 时丢包、流卡死（F10 之二） | 网络层 | ns-3 / `nvswitch-node` | 已修复 | ns-3 `312a719`（SimAI `555378b` 更新指针） | 2026-11-30 |
-| FIX-025 | 集合通信每步新建 QP、同一连接上的多步并发发送，“发送完成”在第一个包发出时就报告（F11 / G4） | 两层 | ns-3 / `rdma-hw`、`rdma-queue-pair`、`qbb-net-device`；SimAI / `entry.h`、`Sys.cc`、`NcclFlowModel`、`AstraNetworkAPI.hh` | 已修复（待提交） | — | 2026-12-10 |
-| FIX-026 | `Sys::boostedTick()` 读 `all_generators` 与其他线程删除已完成的 rank 竞争 | 前端 | SimAI / `Sys.cc`、`Sys.hh` | 已修复（待提交） | — | 2026-12-10 |
-| FIX-027 | `SendFlow` 末尾的日志在临界区外对共享 `std::map` 用 `operator[]`（插入），与其他线程的修改竞争 | 前端 | SimAI / `entry.h` | 已修复（待提交） | — | 2026-12-10 |
-| FIX-028 | 新增：RC2 基线——每连接多个 QP（`QPS_PER_CONNECTION`、`QP_SPLIT`）、理想 sport 分配（`SPORT_PLAN_FILE`、`CONN_OUTPUT_FILE`） | 两层 | ns-3 / `switch-node`、`rdma-hw`；SimAI / `common.h`、`entry.h`；根仓库运行器 | 已完成（待提交） | — | 2026-12-10 |
-| FIX-029 | 新增：优先级通道（G5）——网卡与交换机严格优先级（`PRIORITY_SCHED`）、集合通信的 pg（`COLL_PG`） | 两层 | ns-3 / `qbb-net-device`、`broadcom-egress-queue`；SimAI / `common.h`、`entry.h`；`infer_flows.py --pg` | 已完成（待提交） | — | 2026-12-10 |
-| FIX-030 | 新增：RC3 框架层基线——ByteScheduler 式发送调度（`FW_SCHED 1`）、Sincronia 式 coflow 排序（`FW_SCHED 2`） | 前端 | SimAI / `common.h`、`entry.h`；`infer_flows.py`（`coflows.txt`） | 已完成（待提交） | — | 2026-12-10 |
+| FIX-025 | 集合通信每步新建 QP、同一连接上的多步并发发送，“发送完成”在第一个包发出时就报告（F11 / G4） | 两层 | ns-3 / `rdma-hw`、`rdma-queue-pair`、`qbb-net-device`；SimAI / `entry.h`、`Sys.cc`、`NcclFlowModel`、`AstraNetworkAPI.hh` | 已修复 | ns-3 `3b53891`、SimAI `4a767c2` | 2026-12-10 |
+| FIX-026 | `Sys::boostedTick()` 读 `all_generators` 与其他线程删除已完成的 rank 竞争 | 前端 | SimAI / `Sys.cc`、`Sys.hh` | 已修复 | SimAI `4a767c2` | 2026-12-10 |
+| FIX-027 | `SendFlow` 末尾的日志在临界区外对共享 `std::map` 用 `operator[]`（插入），与其他线程的修改竞争 | 前端 | SimAI / `entry.h` | 已修复 | SimAI `4a767c2` | 2026-12-10 |
+| FIX-028 | 新增：RC2 基线——每连接多个 QP（`QPS_PER_CONNECTION`、`QP_SPLIT`）、理想 sport 分配（`SPORT_PLAN_FILE`、`CONN_OUTPUT_FILE`） | 两层 | ns-3 / `switch-node`、`rdma-hw`；SimAI / `common.h`、`entry.h`；根仓库运行器 | 已完成 | ns-3 `3b53891`、SimAI `4a767c2`、根仓库 `ab6aa68` | 2026-12-10 |
+| FIX-029 | 新增：优先级通道（G5）——网卡与交换机严格优先级（`PRIORITY_SCHED`）、集合通信的 pg（`COLL_PG`） | 两层 | ns-3 / `qbb-net-device`、`broadcom-egress-queue`；SimAI / `common.h`、`entry.h`；`infer_flows.py --pg` | 已完成 | ns-3 `3b53891`、SimAI `4a767c2`、根仓库 `ab6aa68` | 2026-12-10 |
+| FIX-030 | 新增：RC3 框架层基线——ByteScheduler 式发送调度（`FW_SCHED 1`）、Sincronia 式 coflow 排序（`FW_SCHED 2`） | 前端 | SimAI / `common.h`、`entry.h`；`infer_flows.py`（`coflows.txt`） | 已完成 | SimAI `4a767c2`、根仓库 `ab6aa68` | 2026-12-10 |
+| FIX-031 | 网卡限速不补回被其他 QP 的包耽误的时间：改为令牌桶式（突发一个包），旧方式留作 `NIC_TOKEN_BUCKET 0` | 两层 | ns-3 / `rdma-hw`；SimAI / `common.h` | 已修复，未提交 | — | 2026-12-11 |
 
 ## 条目模板
 
@@ -1855,7 +1856,7 @@ void NVSwitchNode::CheckAndSendResume(uint32_t inDev, uint32_t qIndex){ /* 同 S
 
 ## FIX-025 集合通信每步新建 QP、同一连接上的多步并发发送，“发送完成”在第一个包发出时就报告（F11 / G4）
 
-> 状态：已修复（待提交） ｜ 仓库与提交：ns-3-alibabacloud-e2e、SimAI 待提交 ｜ 日期：2026-12-10 ｜ 验证：见第 5 节；设计与测试见 `docs/s4-baselines.md`
+> 状态：已修复 ｜ 仓库与提交：ns-3 `3b53891`、SimAI `4a767c2` ｜ 日期：2026-12-10 ｜ 验证：见第 5 节；设计与测试见 `docs/s4-baselines.md`
 
 ### 1. 标题
 
@@ -1940,7 +1941,7 @@ void RdmaHw::PostMessage(...){
 
 ## FIX-026 `Sys::boostedTick()` 读 `all_generators` 与其他线程删除已完成的 rank 竞争
 
-> 状态：已修复（待提交） ｜ 仓库与提交：SimAI 待提交 ｜ 日期：2026-12-10 ｜ 验证：结果不变（`determinism.py --compare`、`tests/s4/conn.py` K1）
+> 状态：已修复 ｜ 仓库与提交：SimAI `4a767c2` ｜ 日期：2026-12-10 ｜ 验证：结果不变（`determinism.py --compare`、`tests/s4/conn.py` K1）
 
 ### 1. 标题
 
@@ -1991,7 +1992,7 @@ Tick Sys::boostedTick() {
 
 ## FIX-027 `SendFlow` 末尾的日志在临界区外对共享 `std::map` 用 `operator[]`（插入），与其他线程的修改竞争
 
-> 状态：已修复（待提交） ｜ 仓库与提交：SimAI 待提交 ｜ 日期：2026-12-10 ｜ 验证：结果不变（`determinism.py --compare`、`tests/s4/conn.py` K1）
+> 状态：已修复 ｜ 仓库与提交：SimAI `4a767c2` ｜ 日期：2026-12-10 ｜ 验证：结果不变（`determinism.py --compare`、`tests/s4/conn.py` K1）
 
 ### 1. 标题
 
@@ -2035,7 +2036,7 @@ SimAI `astra-sim/network_frontend/ns3/entry.h` `SendFlow()` 最后一行（修�
 
 ## FIX-028 新增：RC2 基线——每连接多个 QP（`QPS_PER_CONNECTION`、`QP_SPLIT`）、理想 sport 分配（`SPORT_PLAN_FILE`、`CONN_OUTPUT_FILE`）
 
-> 状态：已完成（待提交） ｜ 仓库与提交：ns-3-alibabacloud-e2e、SimAI、根仓库待提交 ｜ 日期：2026-12-10 ｜ 验证：`tests/s4/rc2.py`；默认设置下结果不变（`determinism.py --compare`、K1）
+> 状态：已完成 ｜ 仓库与提交：ns-3 `3b53891`、SimAI `4a767c2`、根仓库 `ab6aa68` ｜ 日期：2026-12-10 ｜ 验证：`tests/s4/rc2.py`；默认设置下结果不变（`determinism.py --compare`、K1）
 
 ### 1. 标题
 
@@ -2092,7 +2093,7 @@ int SwitchNode::EcmpEgress(uint32_t sip, uint32_t dip, uint16_t sport, uint16_t 
 
 ## FIX-029 新增：优先级通道（G5）——网卡与交换机严格优先级（`PRIORITY_SCHED`）、集合通信的 pg（`COLL_PG`）
 
-> 状态：已完成（待提交） ｜ 仓库与提交：ns-3-alibabacloud-e2e、SimAI、根仓库待提交 ｜ 日期：2026-12-10 ｜ 验证：`tests/s4/prio.py` 12/12；默认设置下结果不变（`determinism.py --compare`、K1）
+> 状态：已完成 ｜ 仓库与提交：ns-3 `3b53891`、SimAI `4a767c2`、根仓库 `ab6aa68` ｜ 日期：2026-12-10 ｜ 验证：`tests/s4/prio.py` 12/12；默认设置下结果不变（`determinism.py --compare`、K1）
 
 ### 1. 标题
 
@@ -2153,7 +2154,7 @@ SimAI `entry.h`（集合通信 pg = 3）；ns-3 `qbb-net-device.cc` `RdmaEgressQ
 
 ## FIX-030 新增：RC3 框架层基线——ByteScheduler 式发送调度（`FW_SCHED 1`）、Sincronia 式 coflow 排序（`FW_SCHED 2`）
 
-> 状态：已完成（待提交） ｜ 仓库与提交：SimAI、根仓库待提交 ｜ 日期：2026-12-10 ｜ 验证：`tests/s4/fw.py` 11/11；默认设置下结果不变
+> 状态：已完成 ｜ 仓库与提交：SimAI `4a767c2`、根仓库 `ab6aa68` ｜ 日期：2026-12-10 ｜ 验证：`tests/s4/fw.py` 11/11；默认设置下结果不变
 
 ### 1. 标题
 
@@ -2202,6 +2203,83 @@ void fw_release(int src) {
     Simulator::Schedule(Time(0), &fw_release, (int)src);
 ```
 
+## FIX-031 网卡限速不补回被其他 QP 的包耽误的时间：改为令牌桶式（突发一个包），旧方式留作 `NIC_TOKEN_BUCKET 0`
+
+> 状态：已修复，未提交 ｜ 仓库与提交：— ｜ 日期：2026-12-11 ｜ 验证：见第 5 节末尾
+
+### 1. 标题
+
+网卡给 QP 限速时，下一个包的可发时刻 = 本包**实际**开始时刻 + 间隔（HPCC 原版仿真器的语义）。QP 因网卡在发别的 QP 的包而晚发时，这段等待不补回，QP 实得速率低于 CC 给的速率。真实网卡的限速器是令牌桶，等待期间的令牌会攒下（用户 2026-12-11 决定改为令牌桶式并设为默认）。
+
+### 2. 出错位置
+
+ns-3 `rdma-hw.cc` `RdmaHw::UpdateNextAvail()`；SimAI `common.h`（配置键）。
+
+### 3. 出错原因
+
+HPCC 原版仿真器只按“上一个包实际开始 + 间隔”计时，相当于桶深为 0 的令牌桶：一个包晚发了 d，后面所有包都顺延 d。一个网卡上只有一个限速 QP 时没有影响；多个 QP 共用网卡、其中有 QP 的速率略低于线速（HPCC 稳态约 0.95 线速）时，间隔里的空隙会被其他 QP 的包占用，限速 QP 每次都要等这个包发完。
+
+### 4. 出错后果
+
+实测（`tests/s4/prio.py` P1，HPCC，`PRIORITY_SCHED 1`）：高优先级 QP 的 CC 速率约 393 Gbps 时实得约 293 Gbps，减速比 1.34（独立运行 1.06）。轮转时改变多个 QP 之间的分配；严格优先级下削弱高优先级。DCQCN、TIMELY 无拥塞时以线速发送，不受影响；拥塞时被限速的 QP 同样受影响。这是网卡模型的问题，不是 CC 算法的一部分（规则 7 不涉及）。
+
+### 5. 修改方案
+
+- 令牌桶的桶深为一个包。记 X 为 QP 下一个包的最早开始时刻（原有的 `m_nextAvail` + `m_txRemFs`，精确到飞秒），发一个包（实际开始 s，间隔 g = 包长 / CC 速率）后：
+  - 原来（`NIC_TOKEN_BUCKET 0`）：`X = s + g`；
+  - 现在（默认 `NIC_TOKEN_BUCKET 1`）：`X = max(X_旧 + g, s)`。包按时发出（s = X_旧）时与原来相同；晚发了 d ≤ g 时，后面的包仍按原节奏（等待全部补回）；晚发超过 g（如 QP 空闲后再发）时最多补回一个间隔，即最多突发一个包。长期速率不变。
+- 速率改变（`ChangeRate`）不动：仍按 HPCC 原版的语义（把上一个包的间隔改按新速率计算）。第一版同时把它改成“保留令牌、按新旧速率之比缩放剩余等待”，在每个 ACK 都改速率的 TIMELY/HPCC 上改变了实际发送速率（单 QP 的 Incast：DCQCN 8 打 1 +6.8%、TIMELY 15 打 1 +5.9%，5 个 SEED 一致；TIMELY 2 打 1 的 CC 平均速率相同、实际吞吐 127.4 → 124.2 G），这超出了“补回等待”的范围、改变了基线的反应，已撤回。
+- 配置键 `NIC_TOKEN_BUCKET`（默认 1）；0 时代码路径与原来相同，结果逐字节相同。
+- `tests/regress/determinism.py` 加 `--set KEY=VALUE`；`tests/simlib.py` 支持环境变量 `SIMAI_SIM`（用另一个二进制跑同一测试，旧版本二进制用设置了 `LD_LIBRARY_PATH` 的包装脚本）。
+
+验证（2026-12-11，`build.sh` 完整编译的二进制）：
+
+| 测试 | 结果 |
+| --- | --- |
+| `determinism.py --compare`（修改前的参考）`--set NIC_TOKEN_BUCKET=0` | 三种 CC、1/8 线程与参考逐字节相同 |
+| 同上，默认（令牌桶） | DCQCN、TIMELY 相同（P0 上以线速发送）；HPCC 结束时刻 2,038,906 → 2,045,776 ns（+0.33%），1/8 线程相同；已存新参考 |
+| `platform.py l1 --compare`，`SIMAI_SET=NIC_TOKEN_BUCKET=0` | 48/48，与修改前逐字节相同；默认下 38/48：变的 10 个都是一个网卡上多个 QP 的用例（All-to-All、DP_EP 组），其余检查（字节、流数）全部通过；已存新参考 |
+| `conn.py` K1，`SIMAI_SET=NIC_TOKEN_BUCKET=0` | 5/5 与参考相同；默认下 incast15（三种 CC，有 PFC 暂停）与 perm_tor_hpcc（网卡同时发 ACK）变，K2–K4 通过；已存新参考 |
+| `prio.py` P1（HPCC，严格优先级） | pg 1 流减速比 1.34 → **1.07**（= HPCC 单流自身的 1.064）：等待补回，问题解决 |
+| 单 QP Incast，5 个 SEED，旧/新二进制（T-RO51，2/8/15 打 1） | 7/9 组相同或差 < 0.1%；DCQCN 15 打 1 −0.9%、TIMELY 8 打 1 −0.4%（这两组有 PFC 暂停：发送端被暂停后补回） |
+| `rc2.py` Q1（4 QP/连接，DCQCN，T-ToR） | SEED 1/3：1.92 → 1.94、1.91 → 1.96；SEED 2：1.42 → **1.64**。同一放置（最忙上行口 1.28 个连接）下 CNP 5059 → 6888、无 PFC、平均每流吞吐相同（94.3 / 94.0 G）。原因：原模型里被 DCQCN 降速的 QP（正是走拥塞上行口的）还要额外损失等在同网卡其他 QP 之后的时间，相当于对拥塞 QP 多了一层退避；令牌桶下 QP 按 CC 速率发，ECN 标记多、DCQCN 恢复慢，尾部变长。判据上界原为 1.25 × 负载（按旧模型定），改为负载 / 0.66（S2 C3 实测 DCQCN 共用瓶颈出口的利用率 0.66–0.80）；修改后 22/22 |
+| S2 `cc.py`、`net.py`、`hpcc_int_sync.py` | 35/35、28/28、3/3（C2/C3 的数值变化 ≤ 几个百分点，单 QP 时来自 PFC 暂停后的补回） |
+| `platform.py` L2–L6、`fw.py`、`place.py`、`models_check.py`、`dag.py`、`infer.py`、`mixed.py` | 31/31、11/11、8/8、9/9、20/20、16/16、8/8 |
+| `test_runner.py` | 153/153（含新增 `coflow_file` 4 项） |
+| 训练矩阵（`train.py run`，18 个运行） | 见 `docs/s5-matrix.md` 第 8 节：单一路径不变；多路径/多 QP 的窗口变化 ≤ 3% |
+
+**第一版（已撤回）的教训**：第一版同时改了 `ChangeRate`（保留令牌），在单 QP、无排队等待的 Incast 上也改变了结果（DCQCN 8 打 1 +6.8%，5 个 SEED 一致），说明改动超出了“补回等待”的范围；用旧/新二进制的多 SEED 对照查出后撤回。
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码（rdma-hw.cc UpdateNextAvail）
+	int64_t end = qp->m_txStartFs + interframeGap.GetNanoSeconds() * 1000000 + (int64_t)gap;
+	qp->m_txRemFs = end % 1000000;
+	qp->m_nextAvail = NanoSeconds(end / 1000000);
+```
+
+```cpp
+// 修复后
+	int64_t step = interframeGap.GetNanoSeconds() * 1000000 + (int64_t)gap;
+	int64_t end;
+	if (s_tokenBucket){
+		int64_t sched = qp->m_nextAvail.GetNanoSeconds() * 1000000 + qp->m_txRemFs;
+		end = std::max(sched + step, qp->m_txStartFs);
+	}else
+		end = qp->m_txStartFs + step;
+	qp->m_txRemFs = end % 1000000;
+	qp->m_nextAvail = NanoSeconds(end / 1000000);
+// rdma-hw.h
+	static bool s_tokenBucket;        // rdma-hw.cc: bool RdmaHw::s_tokenBucket = true;
+```
+
+```cpp
+// SimAI common.h
+uint32_t nic_token_bucket = 1;          // 键 NIC_TOKEN_BUCKET，0 或 1
+  RdmaHw::s_tokenBucket = nic_token_bucket;  // FIX-031
+```
+
 ---
 
 ## 待处理问题
@@ -2210,7 +2288,6 @@ void fw_release(int src) {
 
 | 问题 | 位置 | 影响 | 计划 |
 | --- | --- | --- | --- |
-| 网卡限速不补回被其他 QP 的包耽误的时间（2026-12-10） | ns-3 `rdma-hw.cc` `UpdateNextAvail()`：下一个包的可发时刻 = 本包实际开始 + 间隔（HPCC 原版语义，FIX-018 保留） | 实测（`tests/s4/prio.py` P1，HPCC，`PRIORITY_SCHED 1`）：高优先级 QP 速率约 393 Gbps 时实得 293 Gbps——每次间隔里插发一个低优先级包，等待不补回。真实网卡的令牌桶会攒下等待期间的令牌。轮转时只改变多个 QP 之间的分配、网卡总利用率不变；严格优先级下削弱优先级。DCQCN、TIMELY 无拥塞时以线速发送，不受影响 | **待用户决定**（HANDOFF 第 6 节）：改为令牌桶式限速（突发一个包）会改变所有“一个网卡多个限速 QP”场景的基线结果，需重做 S2 的相关验证；RC3 开始前要定 |
 | 偶发：一次段错误、一次卡住（2026-12-10，同一批 `platform.py` L2，FIX-025 之后、FIX-026 之前的二进制） | 最可能是 FIX-027（另见 FIX-026），未能逐次确认。`ar_tp8` 段错误见 FIX-026；后来 `ag_tp8` 又有一次段错误（FIX-026 之后、FIX-027 之前）；`ar_dp_tp1`（T-RO51，128 GPU 环）在完成 25,199/260,096 条流后 20 分钟无任何输出，1200 秒超时 | 两者都不静默（非 `finished`，测试判失败）。同一配置是确定的，所以卡住只能来自线程间的竞争或死锁，不是仿真逻辑。之后单独重跑：`ar_tp8` 新旧二进制共 48 次（含 24 次高负载 gdb）、`ar_dp_tp1` 新旧各 1 次，全部正常完成；`ar_dp_tp1` 在 FIX-025+026 上 1.863 ms 完成 | 继续观察：再出现时保留运行目录，卡住时用 `gdb -p`（需 root 或 `ptrace_scope=0`）取全部线程的栈；S5 的批量运行统计出现率 |
 | 512 GPU 单个 Ring 组仍跑不了 | 负载本身：全部 GPU 一个组做 Ring AllReduce，流数约与 GPU 数的平方成正比，每条流约 2.4 KB | FIX-012 去掉了 2.5 GB 基础占用（16 GPU 由 2.6 GB 降到 0.2 GB）。单 Ring 组 512 GPU 约 840 万条流，仍需约 20 GB；分层并行组（TP=8 机内 + DP 跨机）512 GPU 可以跑，见“FIX-009 至 FIX-012 的验证”。2026-11-02 的单 Ring 512 GPU 测试曾耗尽内存导致整机卡顿，**本机跑大规模仿真必须加内存硬上限并禁用交换** | 512 GPU 实验用分层并行组；确实需要单 Ring 组时到大内存服务器上跑 |
 | 丢包后没有超时重传，流会永远卡住 | ns-3 `rdma-hw.cc`：只有收到乱序包时发 NACK 的 go-back-N，没有任何重传定时器 | 实测（FIX-013 之后，P0 拓扑，DCQCN）：`ERROR_RATE_PER_LINK 1e-4` 时运行卡住，只完成 3,742/7,680 条流；1e-5 时 SEED 1、3 跑完，SEED 2 卡住。推导：丢掉一条流的最后一个数据包，或丢掉 ACK/NACK 后，发送端再也收不到触发重传的信号 | 本项目在无损 RoCE（PFC）下实验，误码率一律为 0，不受影响。要做丢包实验，先按网卡的重传超时（RoCE 的 local ACK timeout）加超时重传，并登记为新条目 |
