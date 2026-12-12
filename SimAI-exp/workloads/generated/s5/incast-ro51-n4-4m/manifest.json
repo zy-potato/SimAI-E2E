@@ -1,0 +1,19 @@
+{
+ "generator": "SimAI-exp/workloads/generators/incast_flows.py",
+ "args": {
+  "senders": "8,16,24,32",
+  "dst": 0,
+  "size": 4194304,
+  "start": 0.0,
+  "pg": 3,
+  "out": "incast-ro51-n4-4m"
+ },
+ "n": 4,
+ "senders": [
+  8,
+  16,
+  24,
+  32
+ ],
+ "total_bytes": 16777216
+}

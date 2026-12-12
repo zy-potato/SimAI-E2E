@@ -68,7 +68,9 @@ def q1(out, base):
         check(f"Q1 SEED {s}: 4 sports per cross-rack pair, a quarter of each message on each",
               {len(v) for v in sp.values()} == {4} and sizes == {RS_SIZE // 16 // 4}, f"sizes {sorted(sizes)[:3]}")
         ratio, loads[s] = span(r) / span(base["ro51"]), uplink_load(r, "T-ToR_128g")
-        check(f"Q1 SEED {s}: T-ToR / T-RO51 close to the realized collision", 0.8 * loads[s] <= ratio <= 1.25 * loads[s],
+        # upper bound: DCQCN uses 0.66-0.80 of a shared bottleneck egress (S2 C3), so the span can reach load / 0.66;
+        # 1.25 x load held before FIX-031, when a rate-cut QP also lost the time it waited behind its NIC's other QPs
+        check(f"Q1 SEED {s}: T-ToR / T-RO51 close to the realized collision", 0.8 * loads[s] <= ratio <= loads[s] / 0.66,
               f"{span(r):.0f} us, ratio {ratio:.2f}, busiest uplink {loads[s]:.2f} connections")
     if loads:
         one = sum(base["load1"].values()) / len(base["load1"])

@@ -1,0 +1,230 @@
+{
+ "generator": "SimAI-exp/workloads/generators/train_workload.py",
+ "args": {
+  "scenario": "tr-d",
+  "gpus": 64,
+  "layers": 2,
+  "seq": 8192,
+  "mbs": 1,
+  "eff_scale": 1.0,
+  "a2a": "deepep",
+  "seed": 1,
+  "out": "tr-d_64g_2l"
+ },
+ "efficiency": {
+  "dense": 0.43,
+  "moe": 0.438
+ },
+ "peak_bf16": 989400000000000.0,
+ "info": {
+  "model": "llama3-70b",
+  "tp": 8,
+  "dp": 8,
+  "ep": 1,
+  "tokens_per_rank": 8192,
+  "params_per_gpu_per_layer": 106954752,
+  "compute_ns_per_layer": {
+   "fwd": 4764984.565961988,
+   "bwd": 9529969.131923975
+  }
+ },
+ "totals": {
+  "net_bytes_per_gpu": 1123024896,
+  "nvlink_bytes_per_gpu": 1879048192,
+  "compute_ns": 28589932
+ },
+ "ops": [
+  {
+   "line": "L0_attn_pag",
+   "column": "wg",
+   "op": "ALLGATHER",
+   "size": 37748736,
+   "net_bytes": 33030144,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L0_attn_ag",
+   "column": "fwd",
+   "op": "ALLGATHER",
+   "size": 134217728,
+   "net_bytes": 0,
+   "nvlink_bytes": 117440512
+  },
+  {
+   "line": "L0_attn_ag",
+   "column": "ig",
+   "op": "REDUCESCATTER",
+   "size": 134217728,
+   "net_bytes": 0,
+   "nvlink_bytes": 117440512
+  },
+  {
+   "line": "L0_attn",
+   "column": "fwd",
+   "op": "REDUCESCATTER",
+   "size": 134217728,
+   "net_bytes": 0,
+   "nvlink_bytes": 117440512
+  },
+  {
+   "line": "L0_attn",
+   "column": "ig",
+   "op": "ALLGATHER",
+   "size": 134217728,
+   "net_bytes": 0,
+   "nvlink_bytes": 117440512
+  },
+  {
+   "line": "L0_attn",
+   "column": "wg",
+   "op": "REDUCESCATTER",
+   "size": 75497472,
+   "net_bytes": 66060288,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L0_mlp_pag",
+   "column": "wg",
+   "op": "ALLGATHER",
+   "size": 176160768,
+   "net_bytes": 154140672,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L0_mlp_ag",
+   "column": "fwd",
+   "op": "ALLGATHER",
+   "size": 134217728,
+   "net_bytes": 0,
+   "nvlink_bytes": 117440512
+  },
+  {
+   "line": "L0_mlp_ag",
+   "column": "ig",
+   "op": "REDUCESCATTER",
+   "size": 134217728,
+   "net_bytes": 0,
+   "nvlink_bytes": 117440512
+  },
+  {
+   "line": "L0_mlp",
+   "column": "fwd",
+   "op": "REDUCESCATTER",
+   "size": 134217728,
+   "net_bytes": 0,
+   "nvlink_bytes": 117440512
+  },
+  {
+   "line": "L0_mlp",
+   "column": "ig",
+   "op": "ALLGATHER",
+   "size": 134217728,
+   "net_bytes": 0,
+   "nvlink_bytes": 117440512
+  },
+  {
+   "line": "L0_mlp",
+   "column": "wg",
+   "op": "REDUCESCATTER",
+   "size": 352321536,
+   "net_bytes": 308281344,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L1_attn_pag",
+   "column": "wg",
+   "op": "ALLGATHER",
+   "size": 37748736,
+   "net_bytes": 33030144,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L1_attn_ag",
+   "column": "fwd",
+   "op": "ALLGATHER",
+   "size": 134217728,
+   "net_bytes": 0,
+   "nvlink_bytes": 117440512
+  },
+  {
+   "line": "L1_attn_ag",
+   "column": "ig",
+   "op": "REDUCESCATTER",
+   "size": 134217728,
+   "net_bytes": 0,
+   "nvlink_bytes": 117440512
+  },
+  {
+   "line": "L1_attn",
+   "column": "fwd",
+   "op": "REDUCESCATTER",
+   "size": 134217728,
+   "net_bytes": 0,
+   "nvlink_bytes": 117440512
+  },
+  {
+   "line": "L1_attn",
+   "column": "ig",
+   "op": "ALLGATHER",
+   "size": 134217728,
+   "net_bytes": 0,
+   "nvlink_bytes": 117440512
+  },
+  {
+   "line": "L1_attn",
+   "column": "wg",
+   "op": "REDUCESCATTER",
+   "size": 75497472,
+   "net_bytes": 66060288,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L1_mlp_pag",
+   "column": "wg",
+   "op": "ALLGATHER",
+   "size": 176160768,
+   "net_bytes": 154140672,
+   "nvlink_bytes": 0
+  },
+  {
+   "line": "L1_mlp_ag",
+   "column": "fwd",
+   "op": "ALLGATHER",
+   "size": 134217728,
+   "net_bytes": 0,
+   "nvlink_bytes": 117440512
+  },
+  {
+   "line": "L1_mlp_ag",
+   "column": "ig",
+   "op": "REDUCESCATTER",
+   "size": 134217728,
+   "net_bytes": 0,
+   "nvlink_bytes": 117440512
+  },
+  {
+   "line": "L1_mlp",
+   "column": "fwd",
+   "op": "REDUCESCATTER",
+   "size": 134217728,
+   "net_bytes": 0,
+   "nvlink_bytes": 117440512
+  },
+  {
+   "line": "L1_mlp",
+   "column": "ig",
+   "op": "ALLGATHER",
+   "size": 134217728,
+   "net_bytes": 0,
+   "nvlink_bytes": 117440512
+  },
+  {
+   "line": "L1_mlp",
+   "column": "wg",
+   "op": "REDUCESCATTER",
+   "size": 352321536,
+   "net_bytes": 308281344,
+   "nvlink_bytes": 0
+  }
+ ]
+}

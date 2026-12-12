@@ -1,0 +1,230 @@
+# S5 mixed training and inference (docs/s5-matrix.md 4.4): MX-shared (TR-D on 128 GPUs + IN from the same GPUs)
+# and MX-sep (TR-D on GPUs 0-63, IN on 64-127), inference without overlap, RC3 baselines x three CCs, references, 5 SEEDs.
+id: p0-s5-mixed
+conf_template: configs/base.conf
+repeats: 5
+env:
+  AS_SEND_LAT: 3000
+topology: topo/s1/T-RO51_128g
+threads: 4
+timeout_s: 14400
+conf:
+  MON_START: 0
+  MON_END: 1000000
+  QLEN_MON_INTERVAL: 10
+  BW_MON_INTERVAL: 100
+  QP_MON_INTERVAL: 1000
+cases:
+- name: shared-rr-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  flow_file: workloads/generated/s5/in-mb1/flow.txt
+  workload: workloads/generated/s5/tr-d_128g_2l/workload.txt
+- name: shared-rr-timely
+  conf_files:
+  - configs/cc/timely.conf
+  flow_file: workloads/generated/s5/in-mb1/flow.txt
+  workload: workloads/generated/s5/tr-d_128g_2l/workload.txt
+- name: shared-rr-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  flow_file: workloads/generated/s5/in-mb1/flow.txt
+  workload: workloads/generated/s5/tr-d_128g_2l/workload.txt
+- name: shared-prio-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  flow_file: workloads/generated/s5/in-mb1-pg/flow.txt
+  workload: workloads/generated/s5/tr-d_128g_2l/workload.txt
+  conf:
+    PRIORITY_SCHED: 1
+- name: shared-prio-timely
+  conf_files:
+  - configs/cc/timely.conf
+  flow_file: workloads/generated/s5/in-mb1-pg/flow.txt
+  workload: workloads/generated/s5/tr-d_128g_2l/workload.txt
+  conf:
+    PRIORITY_SCHED: 1
+- name: shared-prio-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  flow_file: workloads/generated/s5/in-mb1-pg/flow.txt
+  workload: workloads/generated/s5/tr-d_128g_2l/workload.txt
+  conf:
+    PRIORITY_SCHED: 1
+- name: shared-bs-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  flow_file: workloads/generated/s5/in-mb1-pg/flow.txt
+  workload: workloads/generated/s5/tr-d_128g_2l/workload.txt
+  conf:
+    FW_SCHED: 1
+- name: shared-bs-timely
+  conf_files:
+  - configs/cc/timely.conf
+  flow_file: workloads/generated/s5/in-mb1-pg/flow.txt
+  workload: workloads/generated/s5/tr-d_128g_2l/workload.txt
+  conf:
+    FW_SCHED: 1
+- name: shared-bs-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  flow_file: workloads/generated/s5/in-mb1-pg/flow.txt
+  workload: workloads/generated/s5/tr-d_128g_2l/workload.txt
+  conf:
+    FW_SCHED: 1
+- name: shared-sinc-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  flow_file: workloads/generated/s5/in-mb1/flow.txt
+  workload: workloads/generated/s5/tr-d_128g_2l/workload.txt
+  conf:
+    FW_SCHED: 2
+    PRIORITY_SCHED: 1
+    COLL_PG: 7
+  coflow_file: workloads/generated/s5/in-mb1/coflows.txt
+- name: shared-sinc-timely
+  conf_files:
+  - configs/cc/timely.conf
+  flow_file: workloads/generated/s5/in-mb1/flow.txt
+  workload: workloads/generated/s5/tr-d_128g_2l/workload.txt
+  conf:
+    FW_SCHED: 2
+    PRIORITY_SCHED: 1
+    COLL_PG: 7
+  coflow_file: workloads/generated/s5/in-mb1/coflows.txt
+- name: shared-sinc-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  flow_file: workloads/generated/s5/in-mb1/flow.txt
+  workload: workloads/generated/s5/tr-d_128g_2l/workload.txt
+  conf:
+    FW_SCHED: 2
+    PRIORITY_SCHED: 1
+    COLL_PG: 7
+  coflow_file: workloads/generated/s5/in-mb1/coflows.txt
+- name: sep-rr-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  flow_file: workloads/generated/s5/mxsep-in-mb1/flow.txt
+  workload: workloads/generated/s5/tr-d_64g_2l/workload.txt
+- name: sep-rr-timely
+  conf_files:
+  - configs/cc/timely.conf
+  flow_file: workloads/generated/s5/mxsep-in-mb1/flow.txt
+  workload: workloads/generated/s5/tr-d_64g_2l/workload.txt
+- name: sep-rr-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  flow_file: workloads/generated/s5/mxsep-in-mb1/flow.txt
+  workload: workloads/generated/s5/tr-d_64g_2l/workload.txt
+- name: sep-prio-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  flow_file: workloads/generated/s5/mxsep-in-mb1-pg/flow.txt
+  workload: workloads/generated/s5/tr-d_64g_2l/workload.txt
+  conf:
+    PRIORITY_SCHED: 1
+- name: sep-prio-timely
+  conf_files:
+  - configs/cc/timely.conf
+  flow_file: workloads/generated/s5/mxsep-in-mb1-pg/flow.txt
+  workload: workloads/generated/s5/tr-d_64g_2l/workload.txt
+  conf:
+    PRIORITY_SCHED: 1
+- name: sep-prio-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  flow_file: workloads/generated/s5/mxsep-in-mb1-pg/flow.txt
+  workload: workloads/generated/s5/tr-d_64g_2l/workload.txt
+  conf:
+    PRIORITY_SCHED: 1
+- name: sep-bs-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  flow_file: workloads/generated/s5/mxsep-in-mb1-pg/flow.txt
+  workload: workloads/generated/s5/tr-d_64g_2l/workload.txt
+  conf:
+    FW_SCHED: 1
+- name: sep-bs-timely
+  conf_files:
+  - configs/cc/timely.conf
+  flow_file: workloads/generated/s5/mxsep-in-mb1-pg/flow.txt
+  workload: workloads/generated/s5/tr-d_64g_2l/workload.txt
+  conf:
+    FW_SCHED: 1
+- name: sep-bs-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  flow_file: workloads/generated/s5/mxsep-in-mb1-pg/flow.txt
+  workload: workloads/generated/s5/tr-d_64g_2l/workload.txt
+  conf:
+    FW_SCHED: 1
+- name: sep-sinc-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  flow_file: workloads/generated/s5/mxsep-in-mb1/flow.txt
+  workload: workloads/generated/s5/tr-d_64g_2l/workload.txt
+  conf:
+    FW_SCHED: 2
+    PRIORITY_SCHED: 1
+    COLL_PG: 7
+  coflow_file: workloads/generated/s5/mxsep-in-mb1/coflows.txt
+- name: sep-sinc-timely
+  conf_files:
+  - configs/cc/timely.conf
+  flow_file: workloads/generated/s5/mxsep-in-mb1/flow.txt
+  workload: workloads/generated/s5/tr-d_64g_2l/workload.txt
+  conf:
+    FW_SCHED: 2
+    PRIORITY_SCHED: 1
+    COLL_PG: 7
+  coflow_file: workloads/generated/s5/mxsep-in-mb1/coflows.txt
+- name: sep-sinc-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  flow_file: workloads/generated/s5/mxsep-in-mb1/flow.txt
+  workload: workloads/generated/s5/tr-d_64g_2l/workload.txt
+  conf:
+    FW_SCHED: 2
+    PRIORITY_SCHED: 1
+    COLL_PG: 7
+  coflow_file: workloads/generated/s5/mxsep-in-mb1/coflows.txt
+- name: train128-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  workload: workloads/generated/s5/tr-d_128g_2l/workload.txt
+- name: train64-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  workload: workloads/generated/s5/tr-d_64g_2l/workload.txt
+- name: sep-inferonly-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  workload: workloads/generated/s5/idle_128g/workload.txt
+  flow_file: workloads/generated/s5/mxsep-in-mb1/flow.txt
+- name: train128-timely
+  conf_files:
+  - configs/cc/timely.conf
+  workload: workloads/generated/s5/tr-d_128g_2l/workload.txt
+- name: train64-timely
+  conf_files:
+  - configs/cc/timely.conf
+  workload: workloads/generated/s5/tr-d_64g_2l/workload.txt
+- name: sep-inferonly-timely
+  conf_files:
+  - configs/cc/timely.conf
+  workload: workloads/generated/s5/idle_128g/workload.txt
+  flow_file: workloads/generated/s5/mxsep-in-mb1/flow.txt
+- name: train128-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  workload: workloads/generated/s5/tr-d_128g_2l/workload.txt
+- name: train64-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  workload: workloads/generated/s5/tr-d_64g_2l/workload.txt
+- name: sep-inferonly-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  workload: workloads/generated/s5/idle_128g/workload.txt
+  flow_file: workloads/generated/s5/mxsep-in-mb1/flow.txt

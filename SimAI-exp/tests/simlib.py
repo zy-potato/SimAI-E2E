@@ -16,7 +16,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SIM = ROOT / "SimAI/bin/SimAI_simulator"
+# SIMAI_SIM: another simulator binary (e.g. a saved older build behind a wrapper that sets LD_LIBRARY_PATH to its
+# build/lib), to compare two versions with the same test
+SIM = Path(os.environ["SIMAI_SIM"]) if os.environ.get("SIMAI_SIM") else ROOT / "SimAI/bin/SimAI_simulator"
 BASE_CONF = ROOT / "SimAI-exp/configs/base.conf"
 CC_DIR = ROOT / "SimAI-exp/configs/cc"
 sys.path.insert(0, str(ROOT / "SimAI-exp/tools"))
@@ -56,6 +58,10 @@ def build_conf(cc, nic, settings=None):
         for f in cc_files(cc, nic):
             values.update(read_conf_file(f))
     values.update({**MONITOR, **(settings or {})})
+    # SIMAI_SET="KEY=VALUE,KEY=VALUE": extra configuration for every run of a test (e.g. NIC_TOKEN_BUCKET=0 to check a
+    # test against a reference saved before FIX-031); it wins over the test's own settings
+    if os.environ.get("SIMAI_SET"):
+        values.update(kv.split("=", 1) for kv in os.environ["SIMAI_SET"].split(","))
     values = {k: str(v) for k, v in values.items()}
     values.update(OUTPUTS)
     lines = []

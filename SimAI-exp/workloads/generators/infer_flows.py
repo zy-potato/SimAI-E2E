@@ -22,7 +22,9 @@ GPU. The queue runs from -warmup so the window [0, window] starts in steady stat
 Decode: --steps decoding steps from time 0 for every decode GPU, each a dual micro-batch pipeline as DeepSeek's
 inference system runs it (attention A, attention B, experts A, experts B per layer; one micro-batch communicates
 while the other computes). Per GPU the batch is Little's law: rate x mean output length x TPOT / 64 GPUs, split
-into two micro-batches. Each token of a micro-batch picks 8 distinct experts uniformly; a GPU holds 4 experts.
+into two micro-batches (--micro-batches 1: no overlap, one micro-batch with the whole batch and blocks twice as
+long, so every layer waits for its All-to-All; S5 uses it to expose problem three in TPOT). Each token of a
+micro-batch picks 8 distinct experts uniformly; a GPU holds 4 experts.
 DeepEP's low-latency kernels send every (token, expert) copy to the expert's GPU: dispatch in FP8
 (7168 + 56 x 4 bytes), combine in BF16 (14336 bytes); one flow per (source, destination, layer, micro-batch,
 direction) that carries at least one copy. A compute block (barrier on the GPU) ends at
@@ -131,18 +133,22 @@ def requests(a, rng, lengths, rate):
 
 
 def decode(a, rng, dag, batch_mb):
-    dur = TPOT_COMPUTE_NS // (DSV3.layers * 2 * 2)
+    # --micro-batches 1: no dual micro-batch overlap; the whole batch in one micro-batch, blocks twice as long, so the
+    # next layer's attention waits for the combine flows and the All-to-All is on the critical path of every step
+    nmb = a.micro_batches
+    dur = TPOT_COMPUTE_NS // (DSV3.layers * 2 * nmb)
+    batch_mb = batch_mb * 2 // nmb
     owner = [DECODE_GPUS[e // EXPERTS_PER_GPU] for e in range(DSV3.experts)]
     prev = {g: None for g in DECODE_GPUS}       # each GPU's last compute block: blocks run one at a time
     inbound = collections.defaultdict(list)     # (g, mb) -> combine flows into g that its next attention waits for
     for step in range(a.steps):
         for layer in range(DSV3.layers):
             att = {}
-            for mb in (0, 1):
+            for mb in range(nmb):
                 for g in DECODE_GPUS:
                     deps = ([prev[g]] if prev[g] is not None else []) + inbound.pop((g, mb), [])
                     att[(g, mb)] = prev[g] = dag.add(g, g, 0, deps, dur, kind="attn", step=step, layer=layer, mb=mb)
-            for mb in (0, 1):
+            for mb in range(nmb):
                 if layer < DSV3.dense_layers:
                     for g in DECODE_GPUS:
                         prev[g] = dag.add(g, g, 0, [prev[g]], dur, kind="mlp", step=step, layer=layer, mb=mb)
@@ -180,6 +186,8 @@ def main():
     ap.add_argument("--no-kv", action="store_true", help="decode only")
     ap.add_argument("--prefill", default="0-31,32-63", help="GPU ranges of the prefill instances")
     ap.add_argument("--decode", default="64-127", help="GPU range of the decode instance (experts spread over it)")
+    ap.add_argument("--micro-batches", type=int, choices=[1, 2], default=2,
+                    help="2: DeepSeek's dual micro-batch overlap (default); 1: no overlap, communication exposed")
     ap.add_argument("--pg", default="", help="priority groups by kind, e.g. dispatch=1,combine=1,kv=3 (default 3)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", required=True)
@@ -225,7 +233,7 @@ def main():
     manifest = dict(generator="SimAI-exp/workloads/generators/infer_flows.py", args=vars(a),
                     trace=dict(name=a.trace, mean_input=mean_in, mean_output=mean_out),
                     prefill_tokens_per_s_per_gpu=per_gpu, capacity_req_per_s=capacity, rate_req_per_s=rate,
-                    tpot_compute_ns=TPOT_COMPUTE_NS, block_ns=TPOT_COMPUTE_NS // (DSV3.layers * 4),
+                    tpot_compute_ns=TPOT_COMPUTE_NS, block_ns=TPOT_COMPUTE_NS // (DSV3.layers * 2 * a.micro_batches),
                     batch_per_gpu=2 * batch_mb, prefill_gpus=a.prefill, decode_gpus=a.decode, kv_bytes_per_token=KV_BYTES_PER_TOKEN,
                     dispatch_bytes=DISPATCH_BYTES, combine_bytes=COMBINE_BYTES,
                     lines=dict(kinds), bytes=dict(nbytes), requests_in_window=len(reqs))

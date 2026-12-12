@@ -1,0 +1,31 @@
+{
+ "generator": "SimAI-exp/workloads/generators/incast_flows.py",
+ "args": {
+  "senders": "16-31",
+  "dst": 0,
+  "size": 16777216,
+  "start": 0.0,
+  "pg": 3,
+  "out": "incast-tor-n16-16m"
+ },
+ "n": 16,
+ "senders": [
+  16,
+  17,
+  18,
+  19,
+  20,
+  21,
+  22,
+  23,
+  24,
+  25,
+  26,
+  27,
+  28,
+  29,
+  30,
+  31
+ ],
+ "total_bytes": 268435456
+}

@@ -1,0 +1,196 @@
+# S5 problem one (docs/s5-matrix.md 4.1): synchronized N-to-1 incast, three CCs, 5 SEEDs.
+id: p0-s5-incast
+conf_template: configs/base.conf
+repeats: 5
+env:
+  AS_SEND_LAT: 3000
+workload: workloads/generated/s5/idle_128g/workload.txt
+threads: 4
+timeout_s: 1800
+conf:
+  MON_START: 0
+  MON_END: 100000
+  QLEN_MON_INTERVAL: 1
+  BW_MON_INTERVAL: 10
+  QP_MON_INTERVAL: 10
+cases:
+- name: ro51-n4-4m-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n4-4m/flow.txt
+- name: ro51-n4-4m-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n4-4m/flow.txt
+- name: ro51-n4-4m-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n4-4m/flow.txt
+- name: ro51-n4-16m-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n4-16m/flow.txt
+- name: ro51-n4-16m-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n4-16m/flow.txt
+- name: ro51-n4-16m-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n4-16m/flow.txt
+- name: ro51-n8-4m-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n8-4m/flow.txt
+- name: ro51-n8-4m-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n8-4m/flow.txt
+- name: ro51-n8-4m-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n8-4m/flow.txt
+- name: ro51-n8-16m-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n8-16m/flow.txt
+- name: ro51-n8-16m-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n8-16m/flow.txt
+- name: ro51-n8-16m-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n8-16m/flow.txt
+- name: ro51-n15-4m-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n15-4m/flow.txt
+- name: ro51-n15-4m-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n15-4m/flow.txt
+- name: ro51-n15-4m-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n15-4m/flow.txt
+- name: ro51-n15-16m-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n15-16m/flow.txt
+- name: ro51-n15-16m-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n15-16m/flow.txt
+- name: ro51-n15-16m-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-RO51_128g
+  flow_file: workloads/generated/s5/incast-ro51-n15-16m/flow.txt
+- name: tor-n16-4m-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n16-4m/flow.txt
+- name: tor-n16-4m-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n16-4m/flow.txt
+- name: tor-n16-4m-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n16-4m/flow.txt
+- name: tor-n16-16m-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n16-16m/flow.txt
+- name: tor-n16-16m-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n16-16m/flow.txt
+- name: tor-n16-16m-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n16-16m/flow.txt
+- name: tor-n32-4m-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n32-4m/flow.txt
+- name: tor-n32-4m-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n32-4m/flow.txt
+- name: tor-n32-4m-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n32-4m/flow.txt
+- name: tor-n32-16m-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n32-16m/flow.txt
+- name: tor-n32-16m-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n32-16m/flow.txt
+- name: tor-n32-16m-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n32-16m/flow.txt
+- name: tor-n64-4m-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n64-4m/flow.txt
+- name: tor-n64-4m-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n64-4m/flow.txt
+- name: tor-n64-4m-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n64-4m/flow.txt
+- name: tor-n64-16m-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n64-16m/flow.txt
+- name: tor-n64-16m-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n64-16m/flow.txt
+- name: tor-n64-16m-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-ToR_128g
+  flow_file: workloads/generated/s5/incast-tor-n64-16m/flow.txt

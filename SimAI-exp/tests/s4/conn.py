@@ -4,7 +4,9 @@
     python3 SimAI-exp/tests/s4/conn.py <out dir> [k1] [k2] [k3] [k4] [--sim BIN] [--save-k1 ref.txt]
 
 K1  injected flows unchanged: FLOW_FILE-only runs (incast per CC, permutation on T-ToR, a DAG) give the content
-    hashes of k1-ref.txt, saved with the build before FIX-025 (--sim <old binary> --save-k1 ...)
+    hashes of k1-ref.txt. FIX-025 left them unchanged (checked against the build before it); FIX-031 (NIC token
+    bucket) changed incast15_* and perm_tor_hpcc on purpose, so the file was saved again after FIX-031 (with
+    NIC_TOKEN_BUCKET 0, i.e. SIMAI_SET=NIC_TOKEN_BUCKET=0, the hashes from before FIX-031 still hold)
 K2  one connection per (communicator, channel, pair): a single DP ReduceScatter (352 MiB, 16 ranks) on
     T-RO51_128g and T-ToR_128g, DCQCN, SEED 1-3. Every flow finishes; every pair uses one sport per channel;
     on each QP the messages complete in the order they were posted; T-ToR / T-RO51 is close to the slowdown

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Determinism regression for the simulator (about 1 minute with the release build).
 
-    python3 SimAI-exp/tests/regress/determinism.py <out dir> [--save ref.txt | --compare ref.txt]
+    python3 SimAI-exp/tests/regress/determinism.py <out dir> [--save ref.txt | --compare ref.txt] [--set KEY=VALUE ...]
 
 Runs the P0 topology and workload for the three baselines DCQCN, TIMELY and HPCC (configs/base.conf plus
 configs/cc/<cc>.conf, as tests/simlib.py builds it) with 1 and 8 threads (SEED 1, monitors on) and checks that
 both thread counts give the same content. With --save it writes one content hash per CC; with --compare it
 checks the hashes against a saved file, which is how to show that a change to SimAI leaves results unchanged:
 save with the old build, rebuild, compare with the new one. A reference only holds for the configuration it was
-saved with; after changing base.conf or a CC file, save a new one.
+saved with; after changing base.conf or a CC file, save a new one. --set adds configuration keys to every run (e.g.
+--set NIC_PACING=0 to check that the old pacing still gives the reference saved before FIX-031).
 
 Content hash: qlen/bw/rate are written by the public LP and hashed as they are; fct/cnp/pfc rows
 are written by whichever LP sees the event, so they are sorted first (FIX-009).
@@ -30,11 +31,11 @@ SETTINGS = {"SEED": 1, "MON_START": 0, "MON_END": 100000, "QLEN_MON_INTERVAL": 1
             "QP_MON_INTERVAL": 1}
 
 
-def run(cc, threads, out):
+def run(cc, threads, out, extra=None):
     (out / "monitor").mkdir(parents=True)
     (out / "flow.txt").write_text("0\n")
     (out / "trace.txt").write_text("0\n")
-    (out / "run.conf").write_text(simlib.build_conf(cc, simlib.nic_gbps(TOPO), SETTINGS))
+    (out / "run.conf").write_text(simlib.build_conf(cc, simlib.nic_gbps(TOPO), {**SETTINGS, **(extra or {})}))
     cmd = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=4G", "-p", "MemorySwapMax=0",
            str(simlib.SIM), "-t", str(threads), "-w", str(WORKLOAD), "-n", str(TOPO), "-c", "run.conf"]
     with open(out / "stdout.log", "w") as log:
@@ -50,7 +51,9 @@ def main():
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--save", type=Path)
     group.add_argument("--compare", type=Path)
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     args = ap.parse_args()
+    extra = dict(kv.split("=", 1) for kv in args.set)
     if args.out.exists():
         sys.exit(f"error: {args.out} exists")
     ref = {}
@@ -58,7 +61,7 @@ def main():
         ref = dict(l.split() for l in args.compare.read_text().splitlines() if l.strip())
     ok, saved = True, []
     for name in simlib.CCS:
-        results = [run(name, t, args.out / f"{name}_t{t}") for t in (1, 8)]
+        results = [run(name, t, args.out / f"{name}_t{t}", extra) for t in (1, 8)]
         good = all(r[0] == 0 and r[1] == "finished" for r in results) and results[0][3] == results[1][3]
         line = f"{name}: end_ns={results[0][2]} hash={results[0][3]} (t1) {results[1][3]} (t8)"
         if args.compare:

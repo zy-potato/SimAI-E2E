@@ -1,0 +1,124 @@
+# S5 problems one and two (docs/s5-matrix.md 4.1, 4.2): TR-D and TR-M on T-RO51 (single path) and T-ToR
+# (ECMP, 4 QPs per connection; ideal sport assignment is added after the ECMP runs give the plan), three CCs, 5 SEEDs.
+id: p0-s5-train
+conf_template: configs/base.conf
+repeats: 5
+env:
+  AS_SEND_LAT: 3000
+threads: 4
+timeout_s: 14400
+conf:
+  MON_START: 0
+  MON_END: 1000000
+  QLEN_MON_INTERVAL: 1
+  BW_MON_INTERVAL: 100
+  QP_MON_INTERVAL: 1000
+cases:
+- name: trd-ro51-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-RO51_128g
+  workload: workloads/generated/s3-train/tr-d_128g/workload.txt
+- name: trd-tor-ecmp-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-d_128g/workload.txt
+- name: trd-tor-qp4-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-d_128g/workload.txt
+  conf:
+    QPS_PER_CONNECTION: 4
+    QP_SPLIT: 1
+- name: trd-ro51-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-RO51_128g
+  workload: workloads/generated/s3-train/tr-d_128g/workload.txt
+- name: trd-tor-ecmp-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-d_128g/workload.txt
+- name: trd-tor-qp4-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-d_128g/workload.txt
+  conf:
+    QPS_PER_CONNECTION: 4
+    QP_SPLIT: 1
+- name: trd-ro51-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-RO51_128g
+  workload: workloads/generated/s3-train/tr-d_128g/workload.txt
+- name: trd-tor-ecmp-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-d_128g/workload.txt
+- name: trd-tor-qp4-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-d_128g/workload.txt
+  conf:
+    QPS_PER_CONNECTION: 4
+    QP_SPLIT: 1
+- name: trm-ro51-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-RO51_128g
+  workload: workloads/generated/s3-train/tr-m_128g/workload.txt
+- name: trm-tor-ecmp-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-m_128g/workload.txt
+- name: trm-tor-qp4-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-m_128g/workload.txt
+  conf:
+    QPS_PER_CONNECTION: 4
+    QP_SPLIT: 1
+- name: trm-ro51-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-RO51_128g
+  workload: workloads/generated/s3-train/tr-m_128g/workload.txt
+- name: trm-tor-ecmp-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-m_128g/workload.txt
+- name: trm-tor-qp4-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-m_128g/workload.txt
+  conf:
+    QPS_PER_CONNECTION: 4
+    QP_SPLIT: 1
+- name: trm-ro51-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-RO51_128g
+  workload: workloads/generated/s3-train/tr-m_128g/workload.txt
+- name: trm-tor-ecmp-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-m_128g/workload.txt
+- name: trm-tor-qp4-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-m_128g/workload.txt
+  conf:
+    QPS_PER_CONNECTION: 4
+    QP_SPLIT: 1

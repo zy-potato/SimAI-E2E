@@ -167,6 +167,22 @@ check("changed sport_plan refused", r.returncode != 0 and "sport_plan file" in r
 e = Env("p0-sq"); e.spec["conf"] = {"SPORT_PLAN_FILE": "x.txt"}; before = e.tree(); r = e.run()
 check("SPORT_PLAN_FILE in conf refused", r.returncode != 0 and "SPORT_PLAN_FILE" in r.stderr and e.tree() == before, r.stderr)
 
+# ---- coflow_file: the coflows of FW_SCHED 2 (FIX-030) are an input like sport_plan
+e = Env("p0-cf")
+(e.d/"coflows.txt").write_text("0 0\n")
+e.spec["coflow_file"] = str(e.d/"coflows.txt"); r = e.run()
+run_dir = e.b("202611/1102-p0-cf/dcqcn/s1")
+m = json.loads((run_dir/"manifest.json").read_text()); c = (run_dir/"run.conf").read_text()
+check("coflow_file is linked into raw/coflows.txt and set as COFLOW_FILE",
+      r.returncode == 0 and (run_dir/"raw/coflows.txt").resolve() == (e.d/"coflows.txt").resolve()
+      and f"COFLOW_FILE {run_dir/'raw/coflows.txt'}" in c and "SPORT_PLAN_FILE" not in c, r.stderr + c)
+check("manifest records coflow_file and its hash, and no sport_plan",
+      m.get("coflow_file_sha256") == hashlib.sha256((e.d/"coflows.txt").read_bytes()).hexdigest() and m.get("sport_plan") is None)
+(e.d/"coflows.txt").write_text("0 1\n"); r = e.run("--only", "dcqcn", "--repeats", "2-2")
+check("changed coflow_file refused", r.returncode != 0 and "coflow_file file" in r.stderr, r.stderr)
+e = Env("p0-cg"); e.spec["conf"] = {"COFLOW_FILE": "x.txt"}; before = e.tree(); r = e.run()
+check("COFLOW_FILE in conf refused", r.returncode != 0 and "COFLOW_FILE" in r.stderr and e.tree() == before, r.stderr)
+
 # ---- tag
 e = Env("p0-x"); e.run(); before = e.tree()
 r = e.run("--tag", "v2")
