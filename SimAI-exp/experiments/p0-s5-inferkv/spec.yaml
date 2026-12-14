@@ -1,0 +1,105 @@
+# S5 KV-heavy inference (docs/s5-matrix.md section 7): IN-128 without overlap, prefix cache hit 0.563,
+# RC3 baselines x three CCs, plus the decode-only reference, 5 SEEDs.
+id: p0-s5-inferkv
+conf_template: configs/base.conf
+repeats: 5
+env:
+  AS_SEND_LAT: 3000
+topology: topo/s1/T-RO51_128g
+workload: workloads/generated/s5/idle_128g/workload.txt
+threads: 4
+timeout_s: 7200
+conf:
+  MON_START: 0
+  MON_END: 1000000
+  QLEN_MON_INTERVAL: 10
+  BW_MON_INTERVAL: 100
+  QP_MON_INTERVAL: 1000
+cases:
+- name: ch-rr-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  flow_file: workloads/generated/s5/in-mb1-ch/flow.txt
+- name: ch-rr-timely
+  conf_files:
+  - configs/cc/timely.conf
+  flow_file: workloads/generated/s5/in-mb1-ch/flow.txt
+- name: ch-rr-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  flow_file: workloads/generated/s5/in-mb1-ch/flow.txt
+- name: ch-prio-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  flow_file: workloads/generated/s5/in-mb1-ch-pg/flow.txt
+  conf:
+    PRIORITY_SCHED: 1
+- name: ch-prio-timely
+  conf_files:
+  - configs/cc/timely.conf
+  flow_file: workloads/generated/s5/in-mb1-ch-pg/flow.txt
+  conf:
+    PRIORITY_SCHED: 1
+- name: ch-prio-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  flow_file: workloads/generated/s5/in-mb1-ch-pg/flow.txt
+  conf:
+    PRIORITY_SCHED: 1
+- name: ch-bs-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  flow_file: workloads/generated/s5/in-mb1-ch-pg/flow.txt
+  conf:
+    FW_SCHED: 1
+- name: ch-bs-timely
+  conf_files:
+  - configs/cc/timely.conf
+  flow_file: workloads/generated/s5/in-mb1-ch-pg/flow.txt
+  conf:
+    FW_SCHED: 1
+- name: ch-bs-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  flow_file: workloads/generated/s5/in-mb1-ch-pg/flow.txt
+  conf:
+    FW_SCHED: 1
+- name: ch-sinc-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  flow_file: workloads/generated/s5/in-mb1-ch/flow.txt
+  conf:
+    FW_SCHED: 2
+    PRIORITY_SCHED: 1
+    COLL_PG: 7
+  coflow_file: workloads/generated/s5/in-mb1-ch/coflows.txt
+- name: ch-sinc-timely
+  conf_files:
+  - configs/cc/timely.conf
+  flow_file: workloads/generated/s5/in-mb1-ch/flow.txt
+  conf:
+    FW_SCHED: 2
+    PRIORITY_SCHED: 1
+    COLL_PG: 7
+  coflow_file: workloads/generated/s5/in-mb1-ch/coflows.txt
+- name: ch-sinc-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  flow_file: workloads/generated/s5/in-mb1-ch/flow.txt
+  conf:
+    FW_SCHED: 2
+    PRIORITY_SCHED: 1
+    COLL_PG: 7
+  coflow_file: workloads/generated/s5/in-mb1-ch/coflows.txt
+- name: ch-decode-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  flow_file: workloads/generated/s5/in-mb1-ch-dec/flow.txt
+- name: ch-decode-timely
+  conf_files:
+  - configs/cc/timely.conf
+  flow_file: workloads/generated/s5/in-mb1-ch-dec/flow.txt
+- name: ch-decode-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  flow_file: workloads/generated/s5/in-mb1-ch-dec/flow.txt

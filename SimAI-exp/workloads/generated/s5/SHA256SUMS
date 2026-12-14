@@ -11,6 +11,15 @@ bf3bd4aad55a6fa1c42777e317a991a5a67aa790efce337fe3ffaed9afd91413  ./incast-tor-n
 3e6a6911959e7210a71d5387dce66a277173e70e43412548a226c37e8c9ea2e1  ./incast-tor-n32-4m/flow.txt
 fbc9ac3afd6bae1695727232bf4a497d1121d4c98dc1e6fb7b371afb561ac0ab  ./incast-tor-n64-16m/flow.txt
 379b8874f0c59f099d5bfa2b430b778f8f98e40a2cacc2ea2f5477e65643682d  ./incast-tor-n64-4m/flow.txt
+d1eb79f3029e55282e3e35eba2e9e40afb8ccad4f8eab83fcf2f76e0f0838088  ./in-mb1-ch/coflows.txt
+1a48ac0daa287e775cfacb5f2a955b1795ad873a3d450b6bcaf4ad2f3fb0442b  ./in-mb1-ch-dec/coflows.txt
+0b0a9aa2d84c5e03969ec148b0acd430a78bb1e6e55094a76de810d6d1c1babe  ./in-mb1-ch-dec/flows.csv
+ec95d9f5792706a3466dd2334132227582a3439a8e11723510d1953009b8ae48  ./in-mb1-ch-dec/flow.txt
+500c00fb2359661627356525c7756ac764184482a96ddfcf8ea76a2e3827204c  ./in-mb1-ch/flows.csv
+85004e26bf3503af75b0b0f29be7160048a76fd6fcf2c404fb689c1f3f8b3d02  ./in-mb1-ch/flow.txt
+d1eb79f3029e55282e3e35eba2e9e40afb8ccad4f8eab83fcf2f76e0f0838088  ./in-mb1-ch-pg/coflows.txt
+500c00fb2359661627356525c7756ac764184482a96ddfcf8ea76a2e3827204c  ./in-mb1-ch-pg/flows.csv
+fbfcafd791adbb31844a9770debef6f63fd19f5144ca0b866b95e221e8cc7f60  ./in-mb1-ch-pg/flow.txt
 5d7a1462daeb1ba4f32468c262c12a92a7b43c4b5c270a89a056e96dd1c06f47  ./in-mb1/coflows.txt
 87e5b64337233c78b0f4fcbfd1a59abf4cf7c2e569000149461ac1f984ad5d54  ./in-mb1-dec/coflows.txt
 cc3c4ed14b059b3891a7c692c618deed63ebae451346c7d8c018a2a2c6225b43  ./in-mb1-dec/flows.csv

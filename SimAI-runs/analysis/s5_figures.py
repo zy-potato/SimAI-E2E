@@ -25,9 +25,14 @@ plt.rcParams.update({"font.size": 9, "axes.edgecolor": "#999999", "axes.labelcol
                      "legend.frameon": False})
 
 
-def legend(ax):
-    """Legend from the fixed CC colours (not from the bars, so a CC without data keeps its own colour)."""
-    ax.legend(handles=[Patch(color=COLOR[cc], label=cc.upper()) for cc in CCS], loc="upper left")
+def legend(fig):
+    """One legend row under the title, from the fixed CC colours (not from the bars, so a CC without data keeps its
+    colour), outside the plots so it never covers a bar. Call before tight_layout(rect=TOP)."""
+    fig.legend(handles=[Patch(color=COLOR[cc], label=cc.upper()) for cc in CCS], loc="upper center", ncol=len(CCS),
+               bbox_to_anchor=(0.5, 0.93))
+
+
+TOP = (0, 0, 1, 0.88)   # tight_layout area below the title and the legend row
 
 
 def load(path):
@@ -66,9 +71,9 @@ def fig_problem1(rows, out):
         grouped(axes[0][col], rows, "p0-s5-incast", groups, "makespan_over_ideal", ylabel="completion / ideal")
         axes[0][col].set_title(f"{title}, 16 MiB per sender", color=TEXT)
         grouped(axes[1][col], rows, "p0-s5-incast", groups, "peak_qlen_bytes", 1e6, ylabel="peak egress queue (MB)")
-    legend(axes[0][0])
+    legend(fig)
     fig.suptitle("Problem one: synchronized N-to-1 incast (mean of 5 SEEDs, 95% CI)", color=TEXT)
-    fig.tight_layout()
+    fig.tight_layout(rect=TOP)
     fig.savefig(out / "problem1_incast.png", dpi=200)
     plt.close(fig)
 
@@ -80,9 +85,9 @@ def fig_problem2(rows, out):
                   ("T-ToR\nideal sport", f"{wl}-tor-ideal")]
         grouped(ax, rows, "p0-s5-train", groups, "end_ns", 1e6, ylabel="window (ms)")
         ax.set_title(title, color=TEXT)
-    legend(axes[0])
+    legend(fig)
     fig.suptitle("Problem two: ECMP collisions (mean of 5 SEEDs, 95% CI)", color=TEXT)
-    fig.tight_layout()
+    fig.tight_layout(rect=TOP)
     fig.savefig(out / "problem2_ecmp.png", dpi=200)
     plt.close(fig)
 
@@ -109,9 +114,9 @@ def fig_problem3(rows, out):
     if lo:
         axes[2].set_ylim(min(lo) * 0.97, max(lo) * 1.01)   # not a zero baseline: the differences are a few percent
     axes[2].set_title("TPOT (axis does not start at 0)", color=TEXT)
-    legend(axes[0])
+    legend(fig)
     fig.suptitle("Problem three: decode small flows behind KV cache flows (IN-128, load 0.8; mean of 5 SEEDs, 95% CI)", color=TEXT)
-    fig.tight_layout()
+    fig.tight_layout(rect=TOP)
     fig.savefig(out / "problem3_infer.png", dpi=200)
     plt.close(fig)
 
@@ -121,9 +126,9 @@ def fig_mixed(rows, out):
     groups = [("training\nalone", "train128"), ("MX-shared\nRR", "shared-rr"), ("MX-shared\nstatic prio", "shared-prio"),
               ("MX-shared\nByteSched.", "shared-bs"), ("MX-shared\nSincronia", "shared-sinc")]
     grouped(ax, rows, "p0-s5-mixed", groups, "train_end_ns", 1e6, ylabel="training window (ms)")
-    legend(ax)
-    ax.set_title("Training and inference sharing NICs (mean of 5 SEEDs, 95% CI)", color=TEXT)
-    fig.tight_layout()
+    legend(fig)
+    fig.suptitle("Training and inference sharing NICs (mean of 5 SEEDs, 95% CI)", color=TEXT)
+    fig.tight_layout(rect=TOP)
     fig.savefig(out / "mixed_shared.png", dpi=200)
     plt.close(fig)
 

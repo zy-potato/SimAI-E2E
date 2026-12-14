@@ -122,3 +122,39 @@ cases:
   conf:
     QPS_PER_CONNECTION: 4
     QP_SPLIT: 1
+- name: trd-tor-ideal-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-d_128g/workload.txt
+  sport_plan: workloads/generated/s5/plans/trd.txt
+- name: trd-tor-ideal-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-d_128g/workload.txt
+  sport_plan: workloads/generated/s5/plans/trd.txt
+- name: trd-tor-ideal-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-d_128g/workload.txt
+  sport_plan: workloads/generated/s5/plans/trd.txt
+- name: trm-tor-ideal-dcqcn
+  conf_files:
+  - configs/cc/dcqcn.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-m_128g/workload.txt
+  sport_plan: workloads/generated/s5/plans/trm.txt
+- name: trm-tor-ideal-timely
+  conf_files:
+  - configs/cc/timely.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-m_128g/workload.txt
+  sport_plan: workloads/generated/s5/plans/trm.txt
+- name: trm-tor-ideal-hpcc
+  conf_files:
+  - configs/cc/hpcc.conf
+  topology: topo/s1/T-ToR_128g
+  workload: workloads/generated/s3-train/tr-m_128g/workload.txt
+  sport_plan: workloads/generated/s5/plans/trm.txt

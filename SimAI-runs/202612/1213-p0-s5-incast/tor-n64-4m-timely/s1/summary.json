@@ -1,0 +1,20 @@
+{
+ "run_id": "202612/1213-p0-s5-incast/tor-n64-4m-timely/s1",
+ "exp_id": "p0-s5-incast",
+ "case": "tor-n64-4m-timely",
+ "seed": 1,
+ "status": "finished",
+ "end_ns": 5575342,
+ "pfc_pauses": 3639,
+ "cnps": 63918,
+ "peak_qlen_bytes": 26340728,
+ "links": {
+  "switches": 21,
+  "max_over_mean_max": 4.973403080469969,
+  "max_over_mean_mean": 3.7950146247252032
+ },
+ "n": 64,
+ "size_bytes": 4194304,
+ "makespan_ns": 5575342,
+ "makespan_over_ideal": 1.0366754117409136
+}

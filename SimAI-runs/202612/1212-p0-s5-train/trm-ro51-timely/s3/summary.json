@@ -1,0 +1,31 @@
+{
+ "run_id": "202612/1212-p0-s5-train/trm-ro51-timely/s3",
+ "exp_id": "p0-s5-train",
+ "case": "trm-ro51-timely",
+ "seed": 3,
+ "status": "finished",
+ "end_ns": 119626210,
+ "pfc_pauses": 0,
+ "cnps": 0,
+ "peak_qlen_bytes": 25056,
+ "links": {
+  "switches": 0,
+  "max_over_mean_max": null,
+  "max_over_mean_mean": null
+ },
+ "collectives_by_column": {
+  "fwd": {
+   "total_us": 12708.842,
+   "exposed_us": 12708.842
+  },
+  "ig": {
+   "total_us": 17956.32,
+   "exposed_us": 17956.32
+  },
+  "wg": {
+   "total_us": 65481.6,
+   "exposed_us": 3753.789
+  }
+ },
+ "train_end_ns": 119626110
+}

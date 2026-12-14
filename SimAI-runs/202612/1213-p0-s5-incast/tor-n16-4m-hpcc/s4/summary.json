@@ -1,0 +1,20 @@
+{
+ "run_id": "202612/1213-p0-s5-incast/tor-n16-4m-hpcc/s4",
+ "exp_id": "p0-s5-incast",
+ "case": "tor-n16-4m-hpcc",
+ "seed": 4,
+ "status": "finished",
+ "end_ns": 1526892,
+ "pfc_pauses": 0,
+ "cnps": 106,
+ "peak_qlen_bytes": 5178840,
+ "links": {
+  "switches": 7,
+  "max_over_mean_max": 2.5000000000000004,
+  "max_over_mean_mean": 1.994078489264785
+ },
+ "n": 16,
+ "size_bytes": 4194304,
+ "makespan_ns": 1526892,
+ "makespan_over_ideal": 1.1297204680022332
+}

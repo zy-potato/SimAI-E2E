@@ -1,0 +1,20 @@
+{
+ "run_id": "202612/1213-p0-s5-incast/tor-n32-4m-dcqcn/s2",
+ "exp_id": "p0-s5-incast",
+ "case": "tor-n32-4m-dcqcn",
+ "seed": 2,
+ "status": "finished",
+ "end_ns": 3051659,
+ "pfc_pauses": 636,
+ "cnps": 26733,
+ "peak_qlen_bytes": 24912888,
+ "links": {
+  "switches": 19,
+  "max_over_mean_max": 2.9884368784426405,
+  "max_over_mean_mean": 2.3562625843693805
+ },
+ "n": 32,
+ "size_bytes": 4194304,
+ "makespan_ns": 3051659,
+ "makespan_over_ideal": 1.1328691921325782
+}

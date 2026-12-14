@@ -1,0 +1,446 @@
+{
+  "exp_id": "p0-s5-mixed",
+  "run_id": "202612/1213-p0-s5-mixed/sep-rr-timely/s5",
+  "case": "sep-rr-timely",
+  "repeat": 5,
+  "seed": 5,
+  "tag": null,
+  "status": "finished",
+  "started": "2026-12-13T06:54:51",
+  "host": "zy-research",
+  "command": [
+    "/home/zy/research/projects/network-sim/SimAI/bin/SimAI_simulator",
+    "-t",
+    "4",
+    "-w",
+    "/home/zy/research/projects/network-sim/SimAI-exp/workloads/generated/s5/tr-d_64g_2l/workload.txt",
+    "-n",
+    "/home/zy/research/projects/network-sim/SimAI-exp/topo/s1/T-RO51_128g",
+    "-c",
+    "/home/zy/research/projects/network-sim/SimAI-runs/202612/1213-p0-s5-mixed/sep-rr-timely/s5/run.conf"
+  ],
+  "env": {
+    "AS_SEND_LAT": "3000"
+  },
+  "cwd": "/home/zy/research/projects/network-sim/SimAI-runs/202612/1213-p0-s5-mixed/sep-rr-timely/s5/raw",
+  "timeout_s": 14400,
+  "allow_dirty": false,
+  "repos": {
+    "root": {
+      "commit": "037b9bb61a12e05ea42dfdd0372ed3efb9e2509a",
+      "dirty": false,
+      "changes": []
+    },
+    "simai": {
+      "commit": "d855c03e2a72c27fe02e362e52db6245280834e0",
+      "dirty": false,
+      "changes": []
+    },
+    "ns3": {
+      "commit": "2d8419993fb513e01c51ad69059f8ae96b4980f4",
+      "dirty": false,
+      "changes": []
+    },
+    "simccl": {
+      "commit": "c5a553894a73f7553b8edb104f950abb3ba15d69",
+      "dirty": false,
+      "changes": []
+    }
+  },
+  "simulator_sha256": "b0669e6fdc7c952412dadfce1496df9cb51e163059fcbfcfb3794de8b99c4504",
+  "topology_sha256": "086f9804b05a332c8047d3f9957c07ca6822f4bc060cebde4a84358cf7dcac59",
+  "workload_sha256": "6818c87b20376df835e66675f0c66bb7f51e899d74d99cbe96b7a052ce9b2353",
+  "conf_template_sha256": "3e0457df508dcc90059783f334461c53fcfae1fb01402ce2c9068fabc00d9046",
+  "flow_file": "/home/zy/research/projects/network-sim/SimAI-exp/workloads/generated/s5/mxsep-in-mb1/flow.txt",
+  "flow_file_sha256": "89cf41f4087928072e8f4a5a17c854e3f975336012e835da6013268b324e6428",
+  "sport_plan": null,
+  "coflow_file": null,
+  "sport_plan_sha256": null,
+  "coflow_file_sha256": null,
+  "conf_inputs_sha256": {
+    "/home/zy/research/projects/network-sim/SimAI-exp/configs/base.conf": "3e0457df508dcc90059783f334461c53fcfae1fb01402ce2c9068fabc00d9046",
+    "/home/zy/research/projects/network-sim/SimAI-exp/configs/cc/timely.conf": "8bd0def8000dba89d576eae792b0476837b3b638875abeeb068656a9cfaf2ea5"
+  },
+  "spec": {
+    "id": "p0-s5-mixed",
+    "conf_template": "configs/base.conf",
+    "repeats": 5,
+    "env": {
+      "AS_SEND_LAT": 3000
+    },
+    "topology": "topo/s1/T-RO51_128g",
+    "threads": 4,
+    "timeout_s": 14400,
+    "conf": {
+      "MON_START": 0,
+      "MON_END": 1000000,
+      "QLEN_MON_INTERVAL": 10,
+      "BW_MON_INTERVAL": 100,
+      "QP_MON_INTERVAL": 1000
+    },
+    "cases": [
+      {
+        "name": "shared-rr-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "flow_file": "workloads/generated/s5/in-mb1/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_128g_2l/workload.txt"
+      },
+      {
+        "name": "shared-rr-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "flow_file": "workloads/generated/s5/in-mb1/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_128g_2l/workload.txt"
+      },
+      {
+        "name": "shared-rr-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "flow_file": "workloads/generated/s5/in-mb1/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_128g_2l/workload.txt"
+      },
+      {
+        "name": "shared-prio-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "flow_file": "workloads/generated/s5/in-mb1-pg/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_128g_2l/workload.txt",
+        "conf": {
+          "PRIORITY_SCHED": 1
+        }
+      },
+      {
+        "name": "shared-prio-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "flow_file": "workloads/generated/s5/in-mb1-pg/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_128g_2l/workload.txt",
+        "conf": {
+          "PRIORITY_SCHED": 1
+        }
+      },
+      {
+        "name": "shared-prio-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "flow_file": "workloads/generated/s5/in-mb1-pg/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_128g_2l/workload.txt",
+        "conf": {
+          "PRIORITY_SCHED": 1
+        }
+      },
+      {
+        "name": "shared-bs-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "flow_file": "workloads/generated/s5/in-mb1-pg/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_128g_2l/workload.txt",
+        "conf": {
+          "FW_SCHED": 1
+        }
+      },
+      {
+        "name": "shared-bs-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "flow_file": "workloads/generated/s5/in-mb1-pg/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_128g_2l/workload.txt",
+        "conf": {
+          "FW_SCHED": 1
+        }
+      },
+      {
+        "name": "shared-bs-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "flow_file": "workloads/generated/s5/in-mb1-pg/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_128g_2l/workload.txt",
+        "conf": {
+          "FW_SCHED": 1
+        }
+      },
+      {
+        "name": "shared-sinc-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "flow_file": "workloads/generated/s5/in-mb1/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_128g_2l/workload.txt",
+        "conf": {
+          "FW_SCHED": 2,
+          "PRIORITY_SCHED": 1,
+          "COLL_PG": 7
+        },
+        "coflow_file": "workloads/generated/s5/in-mb1/coflows.txt"
+      },
+      {
+        "name": "shared-sinc-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "flow_file": "workloads/generated/s5/in-mb1/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_128g_2l/workload.txt",
+        "conf": {
+          "FW_SCHED": 2,
+          "PRIORITY_SCHED": 1,
+          "COLL_PG": 7
+        },
+        "coflow_file": "workloads/generated/s5/in-mb1/coflows.txt"
+      },
+      {
+        "name": "shared-sinc-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "flow_file": "workloads/generated/s5/in-mb1/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_128g_2l/workload.txt",
+        "conf": {
+          "FW_SCHED": 2,
+          "PRIORITY_SCHED": 1,
+          "COLL_PG": 7
+        },
+        "coflow_file": "workloads/generated/s5/in-mb1/coflows.txt"
+      },
+      {
+        "name": "sep-rr-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "flow_file": "workloads/generated/s5/mxsep-in-mb1/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_64g_2l/workload.txt"
+      },
+      {
+        "name": "sep-rr-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "flow_file": "workloads/generated/s5/mxsep-in-mb1/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_64g_2l/workload.txt"
+      },
+      {
+        "name": "sep-rr-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "flow_file": "workloads/generated/s5/mxsep-in-mb1/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_64g_2l/workload.txt"
+      },
+      {
+        "name": "sep-prio-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "flow_file": "workloads/generated/s5/mxsep-in-mb1-pg/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_64g_2l/workload.txt",
+        "conf": {
+          "PRIORITY_SCHED": 1
+        }
+      },
+      {
+        "name": "sep-prio-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "flow_file": "workloads/generated/s5/mxsep-in-mb1-pg/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_64g_2l/workload.txt",
+        "conf": {
+          "PRIORITY_SCHED": 1
+        }
+      },
+      {
+        "name": "sep-prio-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "flow_file": "workloads/generated/s5/mxsep-in-mb1-pg/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_64g_2l/workload.txt",
+        "conf": {
+          "PRIORITY_SCHED": 1
+        }
+      },
+      {
+        "name": "sep-bs-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "flow_file": "workloads/generated/s5/mxsep-in-mb1-pg/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_64g_2l/workload.txt",
+        "conf": {
+          "FW_SCHED": 1
+        }
+      },
+      {
+        "name": "sep-bs-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "flow_file": "workloads/generated/s5/mxsep-in-mb1-pg/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_64g_2l/workload.txt",
+        "conf": {
+          "FW_SCHED": 1
+        }
+      },
+      {
+        "name": "sep-bs-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "flow_file": "workloads/generated/s5/mxsep-in-mb1-pg/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_64g_2l/workload.txt",
+        "conf": {
+          "FW_SCHED": 1
+        }
+      },
+      {
+        "name": "sep-sinc-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "flow_file": "workloads/generated/s5/mxsep-in-mb1/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_64g_2l/workload.txt",
+        "conf": {
+          "FW_SCHED": 2,
+          "PRIORITY_SCHED": 1,
+          "COLL_PG": 7
+        },
+        "coflow_file": "workloads/generated/s5/mxsep-in-mb1/coflows.txt"
+      },
+      {
+        "name": "sep-sinc-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "flow_file": "workloads/generated/s5/mxsep-in-mb1/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_64g_2l/workload.txt",
+        "conf": {
+          "FW_SCHED": 2,
+          "PRIORITY_SCHED": 1,
+          "COLL_PG": 7
+        },
+        "coflow_file": "workloads/generated/s5/mxsep-in-mb1/coflows.txt"
+      },
+      {
+        "name": "sep-sinc-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "flow_file": "workloads/generated/s5/mxsep-in-mb1/flow.txt",
+        "workload": "workloads/generated/s5/tr-d_64g_2l/workload.txt",
+        "conf": {
+          "FW_SCHED": 2,
+          "PRIORITY_SCHED": 1,
+          "COLL_PG": 7
+        },
+        "coflow_file": "workloads/generated/s5/mxsep-in-mb1/coflows.txt"
+      },
+      {
+        "name": "train128-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "workload": "workloads/generated/s5/tr-d_128g_2l/workload.txt"
+      },
+      {
+        "name": "train64-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "workload": "workloads/generated/s5/tr-d_64g_2l/workload.txt"
+      },
+      {
+        "name": "sep-inferonly-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "workload": "workloads/generated/s5/idle_128g/workload.txt",
+        "flow_file": "workloads/generated/s5/mxsep-in-mb1/flow.txt"
+      },
+      {
+        "name": "train128-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "workload": "workloads/generated/s5/tr-d_128g_2l/workload.txt"
+      },
+      {
+        "name": "train64-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "workload": "workloads/generated/s5/tr-d_64g_2l/workload.txt"
+      },
+      {
+        "name": "sep-inferonly-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "workload": "workloads/generated/s5/idle_128g/workload.txt",
+        "flow_file": "workloads/generated/s5/mxsep-in-mb1/flow.txt"
+      },
+      {
+        "name": "train128-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "workload": "workloads/generated/s5/tr-d_128g_2l/workload.txt"
+      },
+      {
+        "name": "train64-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "workload": "workloads/generated/s5/tr-d_64g_2l/workload.txt"
+      },
+      {
+        "name": "sep-inferonly-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "workload": "workloads/generated/s5/idle_128g/workload.txt",
+        "flow_file": "workloads/generated/s5/mxsep-in-mb1/flow.txt"
+      }
+    ]
+  },
+  "case_settings": {
+    "name": "sep-rr-timely",
+    "conf_files": [
+      "configs/cc/timely.conf"
+    ],
+    "flow_file": "workloads/generated/s5/mxsep-in-mb1/flow.txt",
+    "workload": "workloads/generated/s5/tr-d_64g_2l/workload.txt"
+  },
+  "returncode": 0,
+  "wall_s": 231.8,
+  "ended": "2026-12-13T12:00:47",
+  "notes": [],
+  "outputs": {
+    "fct.txt": 15920070,
+    "flow.txt": 13233788,
+    "mix.tr": 8456,
+    "monitor/bw.csv": 4524986,
+    "monitor/cnp.csv": 32727,
+    "monitor/conn.txt": 17164,
+    "monitor/meta.csv": 228,
+    "monitor/pfc.csv": 33,
+    "monitor/ports.csv": 33000,
+    "monitor/qlen.csv": 2467576,
+    "monitor/rate.csv": 601524,
+    "ncclFlowModel_EndToEnd.csv": 2815,
+    "ncclFlowModel_detailed_72.csv": 0,
+    "ncclFlowModel_detailed_flows.csv": 4614546,
+    "ncclFlowModel_test1_dimension_utilization_0.csv": 142280,
+    "send.txt": 0,
+    "stdout.log": 31417,
+    "trace.txt": 2
+  }
+}

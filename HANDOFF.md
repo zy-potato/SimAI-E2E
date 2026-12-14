@@ -1,14 +1,16 @@
 # HANDOFF：当前状态与下一步
 
-> 最后更新：2026-12-11。新会话先读本文件；规则和命令见 [CLAUDE.md](CLAUDE.md)。
+> 最后更新：2026-12-13。新会话先读本文件；规则和命令见 [CLAUDE.md](CLAUDE.md)。
 > 维护方式：每次会话结束前更新第 1、2、5、6 节，并在第 8 节最上面加一条日志（可用 `/handoff`）。
 
 ## 1. 一句话状态
 
-**FIX-031 完成、S5 准备完成（2026-12-11），等用户提交后正式跑 S5 矩阵。**
-- **FIX-031** 网卡令牌桶限速（桶深一个包，`NIC_TOKEN_BUCKET` 默认 1）：`NIC_TOKEN_BUCKET 0` 与修改前逐字节相同；全部回归通过（rc2 Q1 判据按机理改上界），训练矩阵 90/90（单一路径不变，多 QP 的 All-to-All ±3%）；P1 HPCC 1.34 → 1.07。参考哈希已重存。详见 `simai-fixes.md` FIX-031、`s5-matrix.md` 第 8 节。
-- **S5**：计划、原型发现、矩阵见 [docs/s5-matrix.md](docs/s5-matrix.md)；负载（`workloads/generated/s5/make.sh`）、实验 `p0-s5-incast/train/infer/mixed`（117 个 case × 5 SEED，dry-run 通过）、一键复现 `SimAI-runs/analysis/s5_reproduce.sh` 都已就绪并用原型数据测过。
-- **重要发现（问题三）**：DeepSeek-V3（MLA）+ Azure 对话轨迹下，KV 大流使撞上它的 Decode 小流 P99 约 2 倍，但 TPOT 只升 ≤ 2%（双微批时 0）；训推共用网卡时受害的是训练（集合通信 2.4 倍）。静态双优先级几乎消除 TPOT 的上升，ByteScheduler/Sincronia 式无效。**RC3 主场景/主指标待用户与导师定**（`s5-matrix.md` 6.5 节）。
+**S5 主矩阵完成（2026-12-13）**：585 次运行全部完成、无失败（`SimAI-runs/202612/1212-p0-s5-train`、`1213-p0-s5-incast`、`1213-p0-s5-infer`、`1213-p0-s5-mixed`），问题一、二、三都已复现，结果见 [docs/s5-matrix.md](docs/s5-matrix.md) 第 9 节，表与图 `SimAI-runs/p0-done/`。**等用户提交**后，队列（`/tmp/claude-1000/s/361859726685/scratchpad/s5run/queue.sh`，若重启丢失见第 5 节命令）自动跑 6 个理想 sport case（30 次）与 `p0-s5-inferkv`（75 次），约 12 小时。
+- 问题一：Incast 的队列峰值只取决于 N（头几个 RTT 堆起）；TR-M 在 T-RO51 上没有 Incast（DeepEP），在 T-ToR 上 DCQCN 平均 24 万个 PFC 暂停帧。
+- 问题二：ECMP 使训练窗口为单一路径的 1.6–2.5 倍；静态 4 QP 降到约 1.3–1.5 倍、方差大。
+- 问题三：撞上 KV 的小流 P99 约 1.4–2 倍；不重叠时 TPOT +0.6–1.8%；静态双优先级在 DCQCN/TIMELY 下消除，HPCC 下因优先级反转变差。
+- 训推混合（RC3 主场景）：共用网卡时训练窗口 +18–75%；保护 TPOT 的基线都让训练再慢 7–22%，没有两全的基线。
+- RC3 方案（用户 2026-12-12 请 Claude 设计）：(c)，MX-shared 为主、KV 加重推理为辅，`s5-matrix.md` 第 7 节。
 
 ## 2. 提交状态
 
@@ -19,7 +21,8 @@
 - 已提交（用户，2026-11-30 至 12-02）：ns-3 `312a719`（FIX-024），SimAI `555378b`（FIX-021–023 与 ns-3 指针），根仓库 `9be29ca`。
 - 已提交（用户，2026-12-03/04）：根仓库 `36401a8`、`93fdc02`（S3 完成的文档、T3/T4 判据、G10 可选）。
 - 已提交（用户，2026-12-11）：ns-3 `3b53891`（FIX-025、028、029），SimAI `4a767c2`（FIX-025–030），根仓库 `ab6aa68`（S4 全部）。
-- **未提交（2026-12-11）**：ns-3 `rdma-hw.cc/h`（FIX-031）；SimAI `common.h`（FIX-031）与 ns-3 指针；根仓库：FIX-031 文档与新参考哈希、测试工具（`simlib.py` 的 `SIMAI_SIM`/`SIMAI_SET`、`determinism.py --set`、`rc2.py` Q1 判据、`conn.py` 说明）、运行器 `coflow_file`（+4 项测试）、`incast_flows.py`、`infer_flows.py --micro-batches`、`workloads/generated/s5/`、`experiments/p0-s5-*`、`SimAI-runs/analysis/s5*.py`、`docs/s5-matrix.md`、`.gitignore`、CLAUDE.md、`docs/upstream-prs.md`、`docs/upstream/`、本文件。
+- 已提交（用户，2026-12-12）：ns-3 `2d84199`、SimAI `d855c03`（FIX-031），根仓库 `037b9bb`（FIX-031 与 S5 准备）。
+- **未提交（2026-12-13）**：根仓库：`simai-fixes.md`（FIX-031 commit ID）；`infer_flows.py --cache-hit`；`make.sh`（按输出文件判断是否生成，fresh clone 才能重新生成）、新负载 `in-mb1-ch*`、`SHA256SUMS`、各 `in-*/manifest.json`（多记一个参数，流文件不变）；`plans/`（trd.txt、trm.txt、README）；`p0-s5-train/spec.yaml`（加 6 个 ideal case）；新实验 `p0-s5-inferkv`；`s5.py`（只处理已结束的运行）；`s5-matrix.md` 第 7、9 节；S5 的 585 个 `summary.json` 与 `SimAI-runs/p0-done/`；本文件。
 
 ## 3. 平台状态（相对课题实验）
 
@@ -86,12 +89,11 @@
 
 ## 5. 下一步（下次会话从这里开始）
 
-1. **用户提交**（ns-3 → SimAI → 根仓库，命令见本次会话末尾或 `docs/git-guide.md`），把 commit ID 填入 `simai-fixes.md` FIX-031。
-2. **跑 S5 矩阵**（三层干净后；`--jobs 2`，每个运行 4 线程）：先 `p0-s5-incast`（约 2 h）与 `p0-s5-train`（约 20 h）；ECMP 跑完后把 `trd-tor-ecmp-dcqcn/s1`、`trm-tor-ecmp-dcqcn/s1` 的 `raw/monitor/conn.txt` 复制到 `workloads/generated/s5/plans/{trd,trm}.txt`，在 `p0-s5-train/spec.yaml` 加 `<负载>-tor-ideal-<cc>` case（`sport_plan`），提交后用 `--only` 补跑；再 `p0-s5-infer`（约 15 h）、`p0-s5-mixed`（MX-shared 单次约 20 min，先测时再定）。每批跑完 `bash SimAI-runs/analysis/s5_reproduce.sh`，结果写进 `s5-matrix.md`，统计偶发卡死/段错误的出现率（待处理问题）。
-3. **问题三**：用户与导师定 RC3 主场景（`s5-matrix.md` 6.5 节 (a)/(b)/(c)）；选 (b) 则补一个 KV 更重的真实推理场景（GQA 模型或长上下文轨迹，需扩展 `infer_flows.py`）。
-4. 全部完成后用户打 tag `p0-done`。
-5. 上游 PR：见 [docs/upstream-prs.md](docs/upstream-prs.md)。U1–U3 的补丁与说明已备好（`docs/upstream/`），由用户开 PR。
-6. 写论文时说明：TIMELY/DCQCN 参数未随 400G 缩放（`s2-network.md` 7.6）；HPCC 多跳利用率约 0.90（7.8）；集合通信按发起顺序执行（FIX-022）、按连接按序发送（FIX-025）；训练只仿真最后一个微批的窗口（`s3-workload.md` 7.3、7.4）；HPCC 与严格优先级的优先级反转（`s4-baselines.md` 第 7 节）；网卡令牌桶限速（FIX-031）。
+1. 用户提交（只有根仓库有改动）后，队列自动跑理想 sport case 与 `p0-s5-inferkv`。若队列丢失（重启），手动：`python3 SimAI-exp/tools/run_experiment.py p0-s5-train --only trd-tor-ideal-dcqcn,trd-tor-ideal-timely,trd-tor-ideal-hpcc,trm-tor-ideal-dcqcn,trm-tor-ideal-timely,trm-tor-ideal-hpcc --date 1212 --jobs 2`，再 `python3 SimAI-exp/tools/run_experiment.py p0-s5-inferkv --jobs 2`。
+2. 跑完后 `bash SimAI-runs/analysis/s5_reproduce.sh`（注意：它默认取每个实验最新的批次；ideal case 在 1212 批次里），把理想分配与 KV 加重的结果写进 `s5-matrix.md` 第 9 节；提交；用户打 tag `p0-done`。
+3. 进入 RC1（`research-plan.md` 4.2 节）：首 RTT 队列增长模型 → 先验通道（Incast 规模、消息大小传到每个 QP 的 CC）→ 新 `CC_MODE`。改共用平台代码后用 `determinism.py --compare` 与抽样运行确认 S5 基线不变。
+4. 上游 PR：见 [docs/upstream-prs.md](docs/upstream-prs.md)。
+5. 写论文时说明：TIMELY/DCQCN 参数未随 400G 缩放（`s2-network.md` 7.6）；HPCC 多跳利用率约 0.90（7.8）；集合通信按发起顺序执行（FIX-022）、按连接按序发送（FIX-025）；训练只仿真最后一个微批的窗口（`s3-workload.md` 7.3、7.4）；HPCC 与严格优先级的优先级反转（`s4-baselines.md` 第 7 节，S5 中在真实负载上出现）；网卡令牌桶限速（FIX-031）。
 
 ## 5.1 S3 的已定事项（用户 2026-11-27）
 
@@ -103,7 +105,7 @@
 
 | 事项 | 由谁定 | 说明 |
 | --- | --- | --- |
-| RC3 的主场景与主指标（问题三在真实设置下 TPOT 影响 ≤ 2%） | 用户（与导师） | `s5-matrix.md` 6.5 节：(a) 以 MX-shared/MX-sep 为主、训练 CCT 与小流 P99 为主指标；(b) 补 KV 更重的推理场景使 TPOT 影响变大；(c) 两者都做。S5 先按现矩阵跑，不影响以后补 (b) |
+| ~~RC3 的主场景与主指标~~ | 用户请 Claude 设计（2026-12-12） | 已定：(c)，以 MX-shared 为主、KV 加重推理（`--cache-hit 0.563`）为辅，`s5-matrix.md` 第 7 节；导师可再审 |
 | ~~网卡限速是否改为令牌桶式~~ | 用户 | 已定并完成（FIX-031，2026-12-11） |
 | （已定）G10 | | 2026-12-04：可选，S4 不做，见 S4 一节 |
 
@@ -115,6 +117,10 @@
 - 拓扑生成器：`SimAI/astra-sim-alibabacloud/inputs/topo/gen_Topo_Template.py`，S1 的参数在 `SimAI-exp/topo/s1/gen.sh`。
 
 ## 8. 会话日志（新的在上）
+
+- **2026-12-13（S5 主矩阵完成，自主）**：585 次运行无失败。结果：问题一（Incast 队列在头几个 RTT 堆起；TR-M 的 PFC 只在 T-ToR 上出现）、问题二（ECMP 1.6–2.5 倍）、问题三（小流 P99 1.4–2 倍、TPOT ≤ 1.8%；HPCC + 严格优先级的优先级反转在真实负载出现；静态优先级饿住 TIMELY 的 KV，但 TTFT 由 Prefill 排队决定、不敏感，辅场景主指标改为 KV 传输时间）、训推混合（训练 +18–75%，没有两全的基线）。
+
+- **2026-12-12/13（S5 运行，自主）**：用户提交 FIX-031 后启动矩阵。RC3 方案：分析得出纯推理场景 TPOT 受 KV 占空比限制（≤ 2–3%），定 (c)：MX-shared 为主、KV 加重为辅（原型 +2.7%）；加 `--cache-hit`、`p0-s5-inferkv`。发现并处理：运行器每个实验开始时检查仓库干净，改动移到工作树、队列改为等待干净；`make.sh` 在 fresh clone 不会重新生成大文件（已修，验证全部哈希可复现）；`s5.py` 给未结束的运行写了 summary（已修，删掉 71 个）。理想 sport 计划：连接与字节在 SEED、拓扑间逐字节相同，trd/trm 各一份。
 
 - **2026-12-11（FIX-031 与 S5 准备，自主）**：FIX-031 第一版（GCRA + `ChangeRate` 保留令牌）在单 QP Incast 上也改变结果（DCQCN 8 打 1 +6.8%，5 SEED 一致），查明是改了 `ChangeRate` 的语义，撤回；第二版只改 `UpdateNextAvail`：`X = max(X_旧 + 间隔, 实际开始)`。新旧对照手段：保存旧编译目录 + `LD_LIBRARY_PATH` 包装（`SIMAI_SIM`）、`SIMAI_SET=NIC_TOKEN_BUCKET=0`。完整回归与训练矩阵通过；rc2 Q1 SEED 2 变慢 15% 查明为旧模型对拥塞 QP 的隐性退避（CNP +36%），判据上界按 C3 实测改。S5：原型发现问题三在真实设置下 TPOT 影响小（≤ 2%），新增不重叠部署；写计划、负载、实验 spec、运行器 `coflow_file`、分析与一键复现；RC3 基线全规模冒烟通过（静态双优先级几乎消除 TPOT 上升）。
 

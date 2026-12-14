@@ -1,0 +1,20 @@
+{
+ "run_id": "202612/1213-p0-s5-incast/tor-n16-16m-dcqcn/s3",
+ "exp_id": "p0-s5-incast",
+ "case": "tor-n16-16m-dcqcn",
+ "seed": 3,
+ "status": "finished",
+ "end_ns": 6908556,
+ "pfc_pauses": 377,
+ "cnps": 21844,
+ "peak_qlen_bytes": 18184832,
+ "links": {
+  "switches": 10,
+  "max_over_mean_max": 2.985126597013173,
+  "max_over_mean_mean": 2.0612964660118016
+ },
+ "n": 16,
+ "size_bytes": 16777216,
+ "makespan_ns": 6908556,
+ "makespan_over_ideal": 1.283809719478561
+}

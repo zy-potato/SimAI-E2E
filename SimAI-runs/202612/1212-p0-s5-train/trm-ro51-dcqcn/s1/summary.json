@@ -1,0 +1,31 @@
+{
+ "run_id": "202612/1212-p0-s5-train/trm-ro51-dcqcn/s1",
+ "exp_id": "p0-s5-train",
+ "case": "trm-ro51-dcqcn",
+ "seed": 1,
+ "status": "finished",
+ "end_ns": 119561390,
+ "pfc_pauses": 0,
+ "cnps": 0,
+ "peak_qlen_bytes": 25008,
+ "links": {
+  "switches": 0,
+  "max_over_mean_max": null,
+  "max_over_mean_mean": null
+ },
+ "collectives_by_column": {
+  "fwd": {
+   "total_us": 12684.778999999999,
+   "exposed_us": 12684.778999999999
+  },
+  "ig": {
+   "total_us": 17922.292999999998,
+   "exposed_us": 17922.292999999998
+  },
+  "wg": {
+   "total_us": 65358.592,
+   "exposed_us": 3747.056
+  }
+ },
+ "train_end_ns": 119561290
+}

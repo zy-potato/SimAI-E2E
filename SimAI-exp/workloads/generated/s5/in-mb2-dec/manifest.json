@@ -10,6 +10,7 @@
   "no_kv": true,
   "prefill": "0-31,32-63",
   "decode": "64-127",
+  "cache_hit": 0.0,
   "micro_batches": 2,
   "pg": "",
   "seed": 1,

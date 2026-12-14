@@ -1,0 +1,31 @@
+{
+ "run_id": "202612/1212-p0-s5-train/trd-ro51-timely/s5",
+ "exp_id": "p0-s5-train",
+ "case": "trd-ro51-timely",
+ "seed": 5,
+ "status": "finished",
+ "end_ns": 83043915,
+ "pfc_pauses": 0,
+ "cnps": 0,
+ "peak_qlen_bytes": 120,
+ "links": {
+  "switches": 0,
+  "max_over_mean_max": null,
+  "max_over_mean_mean": null
+ },
+ "collectives_by_column": {
+  "fwd": {
+   "total_us": 5610.4580000000005,
+   "exposed_us": 5610.4580000000005
+  },
+  "ig": {
+   "total_us": 5602.7260000000015,
+   "exposed_us": 5602.7260000000015
+  },
+  "wg": {
+   "total_us": 183149.20799999998,
+   "exposed_us": 14650.684
+  }
+ },
+ "train_end_ns": 83043815
+}

@@ -38,7 +38,7 @@ import metrics as M  # noqa: E402
 import infer_metrics as IM  # noqa: E402
 from infer_metrics import ip_to_node, percentile  # noqa: E402
 
-EXPS = ["p0-s5-incast", "p0-s5-train", "p0-s5-infer", "p0-s5-mixed"]
+EXPS = ["p0-s5-incast", "p0-s5-train", "p0-s5-infer", "p0-s5-mixed", "p0-s5-inferkv"]
 LINE_BPS = 400e9
 T95 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262}
 
@@ -155,6 +155,8 @@ def cmd_metrics(args):
         for run in sorted(Path(b).glob("*/s*")):
             if not (run / "manifest.json").exists() or ".old-" in run.name:
                 continue
+            if json.loads((run / "manifest.json").read_text()).get("status") in ("prepared", "running"):
+                continue   # not ended yet: a summary now would be kept and never recomputed
             target = run / "summary.json"
             if target.exists() and not args.force:
                 continue
@@ -264,12 +266,13 @@ def problems_md(agg):
             L.append(f"| {wl} | {cc} | {fmt(ref, 1e6)} | {fmt(ecmp, 1e6)} | {fmt(g(e, f'{wl}-tor-qp4-{cc}', 'end_ns'), 1e6)} | "
                      f"{fmt(g(e, f'{wl}-tor-ideal-{cc}', 'end_ns'), 1e6)} | {ratio} | {fmt(g(e, f'{wl}-tor-ecmp-{cc}', 'link_max_over_mean'))} |")
     L += ["", "## 问题三：大小流冲突（p0-s5-infer）", "",
+          "部署：mb2 双微批，mb1 不重叠（p0-s5-infer）；ch 不重叠且前缀缓存命中 0.563（p0-s5-inferkv）。", "",
           "| 部署 | 基线 | CC | TPOT 均值 (ms) | TPOT P99 (ms) | 分发 P99：目的无 KV / 有 KV | 合并 P99：无 KV / 有 KV | KV 减速比均值 |",
           "| --- | --- | --- | --- | --- | --- | --- | --- |"]
-    for mb in ("mb2", "mb1"):
+    for mb, e in (("mb2", "p0-s5-infer"), ("mb1", "p0-s5-infer"), ("ch", "p0-s5-inferkv")):
         for b in ("decode", "rr", "prio", "bs", "sinc"):
             for cc in ("dcqcn", "timely", "hpcc"):
-                c, e = f"{mb}-{b}-{cc}", "p0-s5-infer"
+                c = f"{mb}-{b}-{cc}"
                 if (e, c) not in agg:
                     continue
                 L.append(f"| {mb} | {b} | {cc} | {fmt(g(e, c, 'tpot_ns_mean'), 1e6, 3)} | {fmt(g(e, c, 'tpot_ns_p99'), 1e6, 3)} | "

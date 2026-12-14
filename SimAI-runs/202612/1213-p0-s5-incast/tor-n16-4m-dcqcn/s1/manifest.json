@@ -1,0 +1,403 @@
+{
+  "exp_id": "p0-s5-incast",
+  "run_id": "202612/1213-p0-s5-incast/tor-n16-4m-dcqcn/s1",
+  "case": "tor-n16-4m-dcqcn",
+  "repeat": 1,
+  "seed": 1,
+  "tag": null,
+  "status": "finished",
+  "started": "2026-12-13T03:57:46",
+  "host": "zy-research",
+  "command": [
+    "/home/zy/research/projects/network-sim/SimAI/bin/SimAI_simulator",
+    "-t",
+    "4",
+    "-w",
+    "/home/zy/research/projects/network-sim/SimAI-exp/workloads/generated/s5/idle_128g/workload.txt",
+    "-n",
+    "/home/zy/research/projects/network-sim/SimAI-exp/topo/s1/T-ToR_128g",
+    "-c",
+    "/home/zy/research/projects/network-sim/SimAI-runs/202612/1213-p0-s5-incast/tor-n16-4m-dcqcn/s1/run.conf"
+  ],
+  "env": {
+    "AS_SEND_LAT": "3000"
+  },
+  "cwd": "/home/zy/research/projects/network-sim/SimAI-runs/202612/1213-p0-s5-incast/tor-n16-4m-dcqcn/s1/raw",
+  "timeout_s": 1800,
+  "allow_dirty": false,
+  "repos": {
+    "root": {
+      "commit": "037b9bb61a12e05ea42dfdd0372ed3efb9e2509a",
+      "dirty": false,
+      "changes": []
+    },
+    "simai": {
+      "commit": "d855c03e2a72c27fe02e362e52db6245280834e0",
+      "dirty": false,
+      "changes": []
+    },
+    "ns3": {
+      "commit": "2d8419993fb513e01c51ad69059f8ae96b4980f4",
+      "dirty": false,
+      "changes": []
+    },
+    "simccl": {
+      "commit": "c5a553894a73f7553b8edb104f950abb3ba15d69",
+      "dirty": false,
+      "changes": []
+    }
+  },
+  "simulator_sha256": "b0669e6fdc7c952412dadfce1496df9cb51e163059fcbfcfb3794de8b99c4504",
+  "topology_sha256": "5f6b1f02ca27546b2d3274be86a75d1ab4072e7c34ca87d03d0fa433536ad28f",
+  "workload_sha256": "e0ec9e3bddd386e820f28338c97901ee2c9c6921559a13067020d2948bf7702d",
+  "conf_template_sha256": "3e0457df508dcc90059783f334461c53fcfae1fb01402ce2c9068fabc00d9046",
+  "flow_file": "/home/zy/research/projects/network-sim/SimAI-exp/workloads/generated/s5/incast-tor-n16-4m/flow.txt",
+  "flow_file_sha256": "4d4d92e88dd96ce7d92745d5cd5f2f7730b337d75518177171cd83fe311b127c",
+  "sport_plan": null,
+  "coflow_file": null,
+  "sport_plan_sha256": null,
+  "coflow_file_sha256": null,
+  "conf_inputs_sha256": {
+    "/home/zy/research/projects/network-sim/SimAI-exp/configs/base.conf": "3e0457df508dcc90059783f334461c53fcfae1fb01402ce2c9068fabc00d9046",
+    "/home/zy/research/projects/network-sim/SimAI-exp/configs/cc/dcqcn.conf": "88df80d786db4d3086c562c2d1b70d73922e70ac2681c947dfaaa9646cf0a613"
+  },
+  "spec": {
+    "id": "p0-s5-incast",
+    "conf_template": "configs/base.conf",
+    "repeats": 5,
+    "env": {
+      "AS_SEND_LAT": 3000
+    },
+    "workload": "workloads/generated/s5/idle_128g/workload.txt",
+    "threads": 4,
+    "timeout_s": 1800,
+    "conf": {
+      "MON_START": 0,
+      "MON_END": 100000,
+      "QLEN_MON_INTERVAL": 1,
+      "BW_MON_INTERVAL": 10,
+      "QP_MON_INTERVAL": 10
+    },
+    "cases": [
+      {
+        "name": "ro51-n4-4m-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n4-4m/flow.txt"
+      },
+      {
+        "name": "ro51-n4-4m-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n4-4m/flow.txt"
+      },
+      {
+        "name": "ro51-n4-4m-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n4-4m/flow.txt"
+      },
+      {
+        "name": "ro51-n4-16m-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n4-16m/flow.txt"
+      },
+      {
+        "name": "ro51-n4-16m-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n4-16m/flow.txt"
+      },
+      {
+        "name": "ro51-n4-16m-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n4-16m/flow.txt"
+      },
+      {
+        "name": "ro51-n8-4m-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n8-4m/flow.txt"
+      },
+      {
+        "name": "ro51-n8-4m-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n8-4m/flow.txt"
+      },
+      {
+        "name": "ro51-n8-4m-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n8-4m/flow.txt"
+      },
+      {
+        "name": "ro51-n8-16m-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n8-16m/flow.txt"
+      },
+      {
+        "name": "ro51-n8-16m-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n8-16m/flow.txt"
+      },
+      {
+        "name": "ro51-n8-16m-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n8-16m/flow.txt"
+      },
+      {
+        "name": "ro51-n15-4m-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n15-4m/flow.txt"
+      },
+      {
+        "name": "ro51-n15-4m-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n15-4m/flow.txt"
+      },
+      {
+        "name": "ro51-n15-4m-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n15-4m/flow.txt"
+      },
+      {
+        "name": "ro51-n15-16m-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n15-16m/flow.txt"
+      },
+      {
+        "name": "ro51-n15-16m-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n15-16m/flow.txt"
+      },
+      {
+        "name": "ro51-n15-16m-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "flow_file": "workloads/generated/s5/incast-ro51-n15-16m/flow.txt"
+      },
+      {
+        "name": "tor-n16-4m-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n16-4m/flow.txt"
+      },
+      {
+        "name": "tor-n16-4m-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n16-4m/flow.txt"
+      },
+      {
+        "name": "tor-n16-4m-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n16-4m/flow.txt"
+      },
+      {
+        "name": "tor-n16-16m-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n16-16m/flow.txt"
+      },
+      {
+        "name": "tor-n16-16m-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n16-16m/flow.txt"
+      },
+      {
+        "name": "tor-n16-16m-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n16-16m/flow.txt"
+      },
+      {
+        "name": "tor-n32-4m-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n32-4m/flow.txt"
+      },
+      {
+        "name": "tor-n32-4m-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n32-4m/flow.txt"
+      },
+      {
+        "name": "tor-n32-4m-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n32-4m/flow.txt"
+      },
+      {
+        "name": "tor-n32-16m-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n32-16m/flow.txt"
+      },
+      {
+        "name": "tor-n32-16m-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n32-16m/flow.txt"
+      },
+      {
+        "name": "tor-n32-16m-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n32-16m/flow.txt"
+      },
+      {
+        "name": "tor-n64-4m-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n64-4m/flow.txt"
+      },
+      {
+        "name": "tor-n64-4m-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n64-4m/flow.txt"
+      },
+      {
+        "name": "tor-n64-4m-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n64-4m/flow.txt"
+      },
+      {
+        "name": "tor-n64-16m-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n64-16m/flow.txt"
+      },
+      {
+        "name": "tor-n64-16m-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n64-16m/flow.txt"
+      },
+      {
+        "name": "tor-n64-16m-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "flow_file": "workloads/generated/s5/incast-tor-n64-16m/flow.txt"
+      }
+    ]
+  },
+  "case_settings": {
+    "name": "tor-n16-4m-dcqcn",
+    "conf_files": [
+      "configs/cc/dcqcn.conf"
+    ],
+    "topology": "topo/s1/T-ToR_128g",
+    "flow_file": "workloads/generated/s5/incast-tor-n16-4m/flow.txt"
+  },
+  "returncode": 0,
+  "wall_s": 0.7,
+  "ended": "2026-12-13T03:58:16",
+  "notes": [],
+  "outputs": {
+    "fct.txt": 832,
+    "flow.txt": 499,
+    "mix.tr": 8456,
+    "monitor/bw.csv": 158072,
+    "monitor/cnp.csv": 359432,
+    "monitor/conn.txt": 0,
+    "monitor/meta.csv": 215,
+    "monitor/pfc.csv": 5000,
+    "monitor/ports.csv": 33000,
+    "monitor/qlen.csv": 83368,
+    "monitor/rate.csv": 15035,
+    "ncclFlowModel_EndToEnd.csv": 781,
+    "ncclFlowModel_detailed_144.csv": 0,
+    "ncclFlowModel_test1_dimension_utilization_0.csv": 36,
+    "send.txt": 0,
+    "stdout.log": 3528,
+    "trace.txt": 2
+  }
+}

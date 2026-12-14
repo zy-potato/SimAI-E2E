@@ -1,0 +1,283 @@
+{
+  "exp_id": "p0-s5-train",
+  "run_id": "202612/1212-p0-s5-train/trm-tor-ecmp-timely/s2",
+  "case": "trm-tor-ecmp-timely",
+  "repeat": 2,
+  "seed": 2,
+  "tag": null,
+  "status": "finished",
+  "started": "2026-12-12T18:06:34",
+  "host": "zy-research",
+  "command": [
+    "/home/zy/research/projects/network-sim/SimAI/bin/SimAI_simulator",
+    "-t",
+    "4",
+    "-w",
+    "/home/zy/research/projects/network-sim/SimAI-exp/workloads/generated/s3-train/tr-m_128g/workload.txt",
+    "-n",
+    "/home/zy/research/projects/network-sim/SimAI-exp/topo/s1/T-ToR_128g",
+    "-c",
+    "/home/zy/research/projects/network-sim/SimAI-runs/202612/1212-p0-s5-train/trm-tor-ecmp-timely/s2/run.conf"
+  ],
+  "env": {
+    "AS_SEND_LAT": "3000"
+  },
+  "cwd": "/home/zy/research/projects/network-sim/SimAI-runs/202612/1212-p0-s5-train/trm-tor-ecmp-timely/s2/raw",
+  "timeout_s": 14400,
+  "allow_dirty": false,
+  "repos": {
+    "root": {
+      "commit": "037b9bb61a12e05ea42dfdd0372ed3efb9e2509a",
+      "dirty": false,
+      "changes": []
+    },
+    "simai": {
+      "commit": "d855c03e2a72c27fe02e362e52db6245280834e0",
+      "dirty": false,
+      "changes": []
+    },
+    "ns3": {
+      "commit": "2d8419993fb513e01c51ad69059f8ae96b4980f4",
+      "dirty": false,
+      "changes": []
+    },
+    "simccl": {
+      "commit": "c5a553894a73f7553b8edb104f950abb3ba15d69",
+      "dirty": false,
+      "changes": []
+    }
+  },
+  "simulator_sha256": "b0669e6fdc7c952412dadfce1496df9cb51e163059fcbfcfb3794de8b99c4504",
+  "topology_sha256": "5f6b1f02ca27546b2d3274be86a75d1ab4072e7c34ca87d03d0fa433536ad28f",
+  "workload_sha256": "478e4945b4d3fd6df273b5947ff55747139fe8836898ef032182c9011c37f319",
+  "conf_template_sha256": "3e0457df508dcc90059783f334461c53fcfae1fb01402ce2c9068fabc00d9046",
+  "flow_file": null,
+  "flow_file_sha256": null,
+  "sport_plan": null,
+  "coflow_file": null,
+  "sport_plan_sha256": null,
+  "coflow_file_sha256": null,
+  "conf_inputs_sha256": {
+    "/home/zy/research/projects/network-sim/SimAI-exp/configs/base.conf": "3e0457df508dcc90059783f334461c53fcfae1fb01402ce2c9068fabc00d9046",
+    "/home/zy/research/projects/network-sim/SimAI-exp/configs/cc/timely.conf": "8bd0def8000dba89d576eae792b0476837b3b638875abeeb068656a9cfaf2ea5"
+  },
+  "spec": {
+    "id": "p0-s5-train",
+    "conf_template": "configs/base.conf",
+    "repeats": 5,
+    "env": {
+      "AS_SEND_LAT": 3000
+    },
+    "threads": 4,
+    "timeout_s": 14400,
+    "conf": {
+      "MON_START": 0,
+      "MON_END": 1000000,
+      "QLEN_MON_INTERVAL": 1,
+      "BW_MON_INTERVAL": 100,
+      "QP_MON_INTERVAL": 1000
+    },
+    "cases": [
+      {
+        "name": "trd-ro51-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "workload": "workloads/generated/s3-train/tr-d_128g/workload.txt"
+      },
+      {
+        "name": "trd-tor-ecmp-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "workload": "workloads/generated/s3-train/tr-d_128g/workload.txt"
+      },
+      {
+        "name": "trd-tor-qp4-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "workload": "workloads/generated/s3-train/tr-d_128g/workload.txt",
+        "conf": {
+          "QPS_PER_CONNECTION": 4,
+          "QP_SPLIT": 1
+        }
+      },
+      {
+        "name": "trd-ro51-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "workload": "workloads/generated/s3-train/tr-d_128g/workload.txt"
+      },
+      {
+        "name": "trd-tor-ecmp-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "workload": "workloads/generated/s3-train/tr-d_128g/workload.txt"
+      },
+      {
+        "name": "trd-tor-qp4-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "workload": "workloads/generated/s3-train/tr-d_128g/workload.txt",
+        "conf": {
+          "QPS_PER_CONNECTION": 4,
+          "QP_SPLIT": 1
+        }
+      },
+      {
+        "name": "trd-ro51-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "workload": "workloads/generated/s3-train/tr-d_128g/workload.txt"
+      },
+      {
+        "name": "trd-tor-ecmp-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "workload": "workloads/generated/s3-train/tr-d_128g/workload.txt"
+      },
+      {
+        "name": "trd-tor-qp4-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "workload": "workloads/generated/s3-train/tr-d_128g/workload.txt",
+        "conf": {
+          "QPS_PER_CONNECTION": 4,
+          "QP_SPLIT": 1
+        }
+      },
+      {
+        "name": "trm-ro51-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "workload": "workloads/generated/s3-train/tr-m_128g/workload.txt"
+      },
+      {
+        "name": "trm-tor-ecmp-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "workload": "workloads/generated/s3-train/tr-m_128g/workload.txt"
+      },
+      {
+        "name": "trm-tor-qp4-dcqcn",
+        "conf_files": [
+          "configs/cc/dcqcn.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "workload": "workloads/generated/s3-train/tr-m_128g/workload.txt",
+        "conf": {
+          "QPS_PER_CONNECTION": 4,
+          "QP_SPLIT": 1
+        }
+      },
+      {
+        "name": "trm-ro51-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "workload": "workloads/generated/s3-train/tr-m_128g/workload.txt"
+      },
+      {
+        "name": "trm-tor-ecmp-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "workload": "workloads/generated/s3-train/tr-m_128g/workload.txt"
+      },
+      {
+        "name": "trm-tor-qp4-timely",
+        "conf_files": [
+          "configs/cc/timely.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "workload": "workloads/generated/s3-train/tr-m_128g/workload.txt",
+        "conf": {
+          "QPS_PER_CONNECTION": 4,
+          "QP_SPLIT": 1
+        }
+      },
+      {
+        "name": "trm-ro51-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-RO51_128g",
+        "workload": "workloads/generated/s3-train/tr-m_128g/workload.txt"
+      },
+      {
+        "name": "trm-tor-ecmp-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "workload": "workloads/generated/s3-train/tr-m_128g/workload.txt"
+      },
+      {
+        "name": "trm-tor-qp4-hpcc",
+        "conf_files": [
+          "configs/cc/hpcc.conf"
+        ],
+        "topology": "topo/s1/T-ToR_128g",
+        "workload": "workloads/generated/s3-train/tr-m_128g/workload.txt",
+        "conf": {
+          "QPS_PER_CONNECTION": 4,
+          "QP_SPLIT": 1
+        }
+      }
+    ]
+  },
+  "case_settings": {
+    "name": "trm-tor-ecmp-timely",
+    "conf_files": [
+      "configs/cc/timely.conf"
+    ],
+    "topology": "topo/s1/T-ToR_128g",
+    "workload": "workloads/generated/s3-train/tr-m_128g/workload.txt"
+  },
+  "returncode": 0,
+  "wall_s": 699.1,
+  "ended": "2026-12-13T01:44:17",
+  "notes": [],
+  "outputs": {
+    "fct.txt": 925130,
+    "flow.txt": 2,
+    "mix.tr": 8456,
+    "monitor/bw.csv": 16642830,
+    "monitor/cnp.csv": 9885636,
+    "monitor/conn.txt": 35012,
+    "monitor/meta.csv": 227,
+    "monitor/pfc.csv": 1636673,
+    "monitor/ports.csv": 33000,
+    "monitor/qlen.csv": 308946815,
+    "monitor/rate.csv": 1425397,
+    "ncclFlowModel_EndToEnd.csv": 2464,
+    "ncclFlowModel_detailed_144.csv": 0,
+    "ncclFlowModel_detailed_flows.csv": 1300504,
+    "ncclFlowModel_test1_dimension_utilization_0.csv": 665127,
+    "send.txt": 0,
+    "stdout.log": 39834,
+    "trace.txt": 2
+  }
+}

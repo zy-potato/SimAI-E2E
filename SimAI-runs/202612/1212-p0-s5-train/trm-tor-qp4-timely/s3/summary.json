@@ -1,0 +1,31 @@
+{
+ "run_id": "202612/1212-p0-s5-train/trm-tor-qp4-timely/s3",
+ "exp_id": "p0-s5-train",
+ "case": "trm-tor-qp4-timely",
+ "seed": 3,
+ "status": "finished",
+ "end_ns": 166286027,
+ "pfc_pauses": 35970,
+ "cnps": 382147,
+ "peak_qlen_bytes": 9468548,
+ "links": {
+  "switches": 24,
+  "max_over_mean_max": 1.7460913364634445,
+  "max_over_mean_mean": 1.422503607307049
+ },
+ "collectives_by_column": {
+  "fwd": {
+   "total_us": 20804.699,
+   "exposed_us": 20804.699
+  },
+  "ig": {
+   "total_us": 33179.448000000004,
+   "exposed_us": 33179.448000000004
+  },
+  "wg": {
+   "total_us": 204378.119,
+   "exposed_us": 21912.318
+  }
+ },
+ "train_end_ns": 166285927
+}

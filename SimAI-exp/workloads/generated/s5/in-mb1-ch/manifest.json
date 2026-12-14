@@ -1,0 +1,52 @@
+{
+ "generator": "SimAI-exp/workloads/generators/infer_flows.py",
+ "args": {
+  "trace": "conv",
+  "load": 0.8,
+  "steps": 2,
+  "window": 0.095238096,
+  "warmup": 30.0,
+  "no_decode": false,
+  "no_kv": false,
+  "prefill": "0-31,32-63",
+  "decode": "64-127",
+  "cache_hit": 0.563,
+  "micro_batches": 1,
+  "pg": "",
+  "seed": 1,
+  "out": "in-mb1-ch"
+ },
+ "trace": {
+  "name": "conv",
+  "mean_input": 1154.6974078281523,
+  "mean_output": 211.12594237323142
+ },
+ "prefill_tokens_per_s_per_gpu": 5498.898124547432,
+ "capacity_req_per_s": 697.4386642968401,
+ "rate_req_per_s": 557.9509314374721,
+ "tpot_compute_ns": 47619048,
+ "block_ns": 390320,
+ "batch_per_gpu": 88,
+ "prefill_gpus": "0-31,32-63",
+ "decode_gpus": "64-127",
+ "kv_bytes_per_token": 70272,
+ "dispatch_bytes": 7392,
+ "combine_bytes": 14336,
+ "lines": {
+  "kv": 43,
+  "attn": 7808,
+  "mlp": 384,
+  "dispatch": 467709,
+  "experts": 7424,
+  "combine": 467709
+ },
+ "bytes": {
+  "kv": 4220395776,
+  "attn": 0,
+  "mlp": 0,
+  "dispatch": 38031825216,
+  "experts": 0,
+  "combine": 73758691328
+ },
+ "requests_in_window": 43
+}

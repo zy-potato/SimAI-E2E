@@ -1,0 +1,31 @@
+{
+ "run_id": "202612/1212-p0-s5-train/trd-tor-qp4-dcqcn/s4",
+ "exp_id": "p0-s5-train",
+ "case": "trd-tor-qp4-dcqcn",
+ "seed": 4,
+ "status": "finished",
+ "end_ns": 108327567,
+ "pfc_pauses": 0,
+ "cnps": 13298,
+ "peak_qlen_bytes": 5363364,
+ "links": {
+  "switches": 24,
+  "max_over_mean_max": 2.478576433188683,
+  "max_over_mean_mean": 1.9210203993856212
+ },
+ "collectives_by_column": {
+  "fwd": {
+   "total_us": 5559.472,
+   "exposed_us": 5559.472
+  },
+  "ig": {
+   "total_us": 5553.912999999998,
+   "exposed_us": 5553.912999999998
+  },
+  "wg": {
+   "total_us": 338983.0399999999,
+   "exposed_us": 29231.375
+  }
+ },
+ "train_end_ns": 108327467
+}

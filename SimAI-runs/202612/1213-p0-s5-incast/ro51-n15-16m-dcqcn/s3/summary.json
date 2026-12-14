@@ -1,0 +1,20 @@
+{
+ "run_id": "202612/1213-p0-s5-incast/ro51-n15-16m-dcqcn/s3",
+ "exp_id": "p0-s5-incast",
+ "case": "ro51-n15-16m-dcqcn",
+ "seed": 3,
+ "status": "finished",
+ "end_ns": 6480962,
+ "pfc_pauses": 2,
+ "cnps": 10590,
+ "peak_qlen_bytes": 16027872,
+ "links": {
+  "switches": 0,
+  "max_over_mean_max": null,
+  "max_over_mean_mean": null
+ },
+ "n": 15,
+ "size_bytes": 16777216,
+ "makespan_ns": 6480962,
+ "makespan_over_ideal": 1.2855005117357423
+}

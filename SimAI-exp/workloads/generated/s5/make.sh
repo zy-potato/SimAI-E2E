@@ -9,9 +9,9 @@ ROOT=$(cd "$(dirname "$0")/../../../.." && pwd)
 G=$ROOT/SimAI-exp/workloads/generators
 D=$ROOT/SimAI-exp/workloads/generated/s5
 cd "$D"
-gen() {  # gen <dir> <command...>: run the command only if <dir> does not exist yet
-  local dir=$1; shift
-  if [ ! -d "$dir" ]; then echo "generating $dir"; "$@" > /dev/null; fi
+gen() {  # gen <dir> <command...>: run the command unless <dir> already holds its output (a fresh clone has only the
+  local dir=$1; shift   # tracked manifest.json there: flow.txt is not in git, so it is regenerated)
+  if [ ! -e "$dir/flow.txt" ] && [ ! -e "$dir/workload.txt" ]; then echo "generating $dir"; "$@" > /dev/null; fi
 }
 py() { python3 "$@"; }
 
@@ -40,6 +40,10 @@ for mb in 2 1; do
   gen in-mb$mb-pg py $G/infer_flows.py --load 0.8 --steps 2 --micro-batches $mb --pg dispatch=1,combine=1,kv=3 --out in-mb$mb-pg
   gen in-mb$mb-dec py $G/infer_flows.py --load 0.8 --steps 2 --micro-batches $mb --no-kv --out in-mb$mb-dec
 done
+# 7.3 KV-heavy IN (docs/s5-matrix.md section 7): no overlap, prefix cache hit 0.563 (DeepSeek's published rate)
+gen in-mb1-ch py $G/infer_flows.py --load 0.8 --steps 2 --micro-batches 1 --cache-hit 0.563 --out in-mb1-ch
+gen in-mb1-ch-pg py $G/infer_flows.py --load 0.8 --steps 2 --micro-batches 1 --cache-hit 0.563 --pg dispatch=1,combine=1,kv=3 --out in-mb1-ch-pg
+gen in-mb1-ch-dec py $G/infer_flows.py --load 0.8 --steps 2 --micro-batches 1 --cache-hit 0.563 --no-kv --out in-mb1-ch-dec
 # 4.4 MX-sep: inference on servers 8-15 (prefill 64-95, decode 96-127), no overlap; MX-shared uses in-mb1 (prefill 0-63)
 gen mxsep-in-mb1 py $G/infer_flows.py --load 0.8 --steps 2 --micro-batches 1 --prefill 64-95 --decode 96-127 --out mxsep-in-mb1
 gen mxsep-in-mb1-pg py $G/infer_flows.py --load 0.8 --steps 2 --micro-batches 1 --prefill 64-95 --decode 96-127 --pg dispatch=1,combine=1,kv=3 --out mxsep-in-mb1-pg

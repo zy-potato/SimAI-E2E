@@ -47,7 +47,7 @@
 | FIX-028 | 新增：RC2 基线——每连接多个 QP（`QPS_PER_CONNECTION`、`QP_SPLIT`）、理想 sport 分配（`SPORT_PLAN_FILE`、`CONN_OUTPUT_FILE`） | 两层 | ns-3 / `switch-node`、`rdma-hw`；SimAI / `common.h`、`entry.h`；根仓库运行器 | 已完成 | ns-3 `3b53891`、SimAI `4a767c2`、根仓库 `ab6aa68` | 2026-12-10 |
 | FIX-029 | 新增：优先级通道（G5）——网卡与交换机严格优先级（`PRIORITY_SCHED`）、集合通信的 pg（`COLL_PG`） | 两层 | ns-3 / `qbb-net-device`、`broadcom-egress-queue`；SimAI / `common.h`、`entry.h`；`infer_flows.py --pg` | 已完成 | ns-3 `3b53891`、SimAI `4a767c2`、根仓库 `ab6aa68` | 2026-12-10 |
 | FIX-030 | 新增：RC3 框架层基线——ByteScheduler 式发送调度（`FW_SCHED 1`）、Sincronia 式 coflow 排序（`FW_SCHED 2`） | 前端 | SimAI / `common.h`、`entry.h`；`infer_flows.py`（`coflows.txt`） | 已完成 | SimAI `4a767c2`、根仓库 `ab6aa68` | 2026-12-10 |
-| FIX-031 | 网卡限速不补回被其他 QP 的包耽误的时间：改为令牌桶式（突发一个包），旧方式留作 `NIC_TOKEN_BUCKET 0` | 两层 | ns-3 / `rdma-hw`；SimAI / `common.h` | 已修复，未提交 | — | 2026-12-11 |
+| FIX-031 | 网卡限速不补回被其他 QP 的包耽误的时间：改为令牌桶式（突发一个包），旧方式留作 `NIC_TOKEN_BUCKET 0` | 两层 | ns-3 / `rdma-hw`；SimAI / `common.h` | 已修复 | ns-3 `2d84199`、SimAI `d855c03`、根仓库 `037b9bb` | 2026-12-11 |
 
 ## 条目模板
 
@@ -2205,7 +2205,7 @@ void fw_release(int src) {
 
 ## FIX-031 网卡限速不补回被其他 QP 的包耽误的时间：改为令牌桶式（突发一个包），旧方式留作 `NIC_TOKEN_BUCKET 0`
 
-> 状态：已修复，未提交 ｜ 仓库与提交：— ｜ 日期：2026-12-11 ｜ 验证：见第 5 节末尾
+> 状态：已修复 ｜ 仓库与提交：ns-3 `2d84199`、SimAI `d855c03`、根仓库 `037b9bb` ｜ 日期：2026-12-11 ｜ 验证：见第 5 节末尾
 
 ### 1. 标题
 

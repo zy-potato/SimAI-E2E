@@ -1,0 +1,31 @@
+{
+ "run_id": "202612/1212-p0-s5-train/trm-tor-qp4-hpcc/s4",
+ "exp_id": "p0-s5-train",
+ "case": "trm-tor-qp4-hpcc",
+ "seed": 4,
+ "status": "finished",
+ "end_ns": 144650067,
+ "pfc_pauses": 0,
+ "cnps": 0,
+ "peak_qlen_bytes": 1200348,
+ "links": {
+  "switches": 24,
+  "max_over_mean_max": 1.7204096077010458,
+  "max_over_mean_mean": 1.337958789642565
+ },
+ "collectives_by_column": {
+  "fwd": {
+   "total_us": 17475.622,
+   "exposed_us": 17475.622
+  },
+  "ig": {
+   "total_us": 25164.735,
+   "exposed_us": 25164.735
+  },
+  "wg": {
+   "total_us": 147727.33299999998,
+   "exposed_us": 14645.97
+  }
+ },
+ "train_end_ns": 144649967
+}

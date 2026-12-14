@@ -1,0 +1,31 @@
+{
+ "run_id": "202612/1212-p0-s5-train/trm-tor-ecmp-hpcc/s1",
+ "exp_id": "p0-s5-train",
+ "case": "trm-tor-ecmp-hpcc",
+ "seed": 1,
+ "status": "finished",
+ "end_ns": 199037307,
+ "pfc_pauses": 0,
+ "cnps": 0,
+ "peak_qlen_bytes": 1395262,
+ "links": {
+  "switches": 24,
+  "max_over_mean_max": 2.577410560499814,
+  "max_over_mean_mean": 1.8060085967434016
+ },
+ "collectives_by_column": {
+  "fwd": {
+   "total_us": 20595.931999999997,
+   "exposed_us": 20595.931999999997
+  },
+  "ig": {
+   "total_us": 28444.861999999997,
+   "exposed_us": 28444.861999999997
+  },
+  "wg": {
+   "total_us": 365513.59700000007,
+   "exposed_us": 64776.759
+  }
+ },
+ "train_end_ns": 199037207
+}

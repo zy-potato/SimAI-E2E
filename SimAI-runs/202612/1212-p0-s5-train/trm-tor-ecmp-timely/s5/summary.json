@@ -1,0 +1,31 @@
+{
+ "run_id": "202612/1212-p0-s5-train/trm-tor-ecmp-timely/s5",
+ "exp_id": "p0-s5-train",
+ "case": "trm-tor-ecmp-timely",
+ "seed": 5,
+ "status": "finished",
+ "end_ns": 231533480,
+ "pfc_pauses": 42699,
+ "cnps": 268830,
+ "peak_qlen_bytes": 10273632,
+ "links": {
+  "switches": 24,
+  "max_over_mean_max": 2.663068559639845,
+  "max_over_mean_mean": 1.8027830901777806
+ },
+ "collectives_by_column": {
+  "fwd": {
+   "total_us": 22158.058999999997,
+   "exposed_us": 22158.058999999997
+  },
+  "ig": {
+   "total_us": 33983.808000000005,
+   "exposed_us": 33983.808000000005
+  },
+  "wg": {
+   "total_us": 364134.056,
+   "exposed_us": 56813.101
+  }
+ },
+ "train_end_ns": 231533380
+}

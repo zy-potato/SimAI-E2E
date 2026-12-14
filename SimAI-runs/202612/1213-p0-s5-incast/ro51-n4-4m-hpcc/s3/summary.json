@@ -1,0 +1,20 @@
+{
+ "run_id": "202612/1213-p0-s5-incast/ro51-n4-4m-hpcc/s3",
+ "exp_id": "p0-s5-incast",
+ "case": "ro51-n4-4m-hpcc",
+ "seed": 3,
+ "status": "finished",
+ "end_ns": 396899,
+ "pfc_pauses": 0,
+ "cnps": 0,
+ "peak_qlen_bytes": 1110350,
+ "links": {
+  "switches": 0,
+  "max_over_mean_max": null,
+  "max_over_mean_mean": null
+ },
+ "n": 4,
+ "size_bytes": 4194304,
+ "makespan_ns": 396899,
+ "makespan_over_ideal": 1.1647080311120153
+}

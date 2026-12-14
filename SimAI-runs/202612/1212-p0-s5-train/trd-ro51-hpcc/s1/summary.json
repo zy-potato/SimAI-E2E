@@ -1,0 +1,31 @@
+{
+ "run_id": "202612/1212-p0-s5-train/trd-ro51-hpcc/s1",
+ "exp_id": "p0-s5-train",
+ "case": "trd-ro51-hpcc",
+ "seed": 1,
+ "status": "finished",
+ "end_ns": 86716467,
+ "pfc_pauses": 0,
+ "cnps": 0,
+ "peak_qlen_bytes": 184,
+ "links": {
+  "switches": 0,
+  "max_over_mean_max": null,
+  "max_over_mean_mean": null
+ },
+ "collectives_by_column": {
+  "fwd": {
+   "total_us": 5690.031,
+   "exposed_us": 5690.031
+  },
+  "ig": {
+   "total_us": 5673.982000000001,
+   "exposed_us": 5673.982000000001
+  },
+  "wg": {
+   "total_us": 215874.65100000004,
+   "exposed_us": 18170.492
+  }
+ },
+ "train_end_ns": 86716367
+}

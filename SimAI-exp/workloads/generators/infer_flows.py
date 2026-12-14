@@ -123,7 +123,7 @@ def requests(a, rng, lengths, rate):
         inst = n % len(PREFILL_GPUS)
         k = min(range(len(free[inst])), key=lambda j: free[inst][j])
         start = max(t, free[inst][k])
-        end = start + prefill_ns(inp)
+        end = start + (1 - a.cache_hit) * prefill_ns(inp) if a.cache_hit else start + prefill_ns(inp)
         free[inst][k] = end
         if 0 <= end <= a.window * 1e9:
             out.append(dict(request=n, arrival_ns=round(t), input=inp, output=outp, prefill_gpu=PREFILL_GPUS[inst][k],
@@ -186,6 +186,9 @@ def main():
     ap.add_argument("--no-kv", action="store_true", help="decode only")
     ap.add_argument("--prefill", default="0-31,32-63", help="GPU ranges of the prefill instances")
     ap.add_argument("--decode", default="64-127", help="GPU range of the decode instance (experts spread over it)")
+    ap.add_argument("--cache-hit", type=float, default=0.0,
+                    help="fraction of input tokens whose KV comes from the prefix cache (DeepSeek reports 0.563): prefill "
+                         "computes only the rest, the decode GPU still receives the whole KV")
     ap.add_argument("--micro-batches", type=int, choices=[1, 2], default=2,
                     help="2: DeepSeek's dual micro-batch overlap (default); 1: no overlap, communication exposed")
     ap.add_argument("--pg", default="", help="priority groups by kind, e.g. dispatch=1,combine=1,kv=3 (default 3)")
@@ -193,6 +196,8 @@ def main():
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     a.window = a.window or a.steps * TPOT_COMPUTE_NS / 1e9
+    if not 0 <= a.cache_hit < 1:
+        ap.error("--cache-hit must be in [0, 1)")
     global PREFILL_GPUS, DECODE_GPUS, EXPERTS_PER_GPU
     PREFILL_GPUS = [gpu_range(x) for x in a.prefill.split(",")]
     DECODE_GPUS = gpu_range(a.decode)
@@ -204,7 +209,7 @@ def main():
     mean_in = sum(i for i, _ in lengths) / len(lengths)
     mean_out = sum(o for _, o in lengths) / len(lengths)
     per_gpu = 1e9 / (prefill_ns(round(mean_in)) / round(mean_in))         # prefill tokens/s per GPU
-    capacity = sum(map(len, PREFILL_GPUS)) * per_gpu / mean_in             # requests/s
+    capacity = sum(map(len, PREFILL_GPUS)) * per_gpu / mean_in / (1 - a.cache_hit)   # requests/s
     rate = a.load * capacity
     batch_mb = max(1, round(rate * mean_out * TPOT_COMPUTE_NS / 1e9 / len(DECODE_GPUS) / 2))
     dag = Dag()

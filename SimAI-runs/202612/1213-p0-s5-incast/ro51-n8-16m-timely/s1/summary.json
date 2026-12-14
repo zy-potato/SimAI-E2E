@@ -1,0 +1,20 @@
+{
+ "run_id": "202612/1213-p0-s5-incast/ro51-n8-16m-timely/s1",
+ "exp_id": "p0-s5-incast",
+ "case": "ro51-n8-16m-timely",
+ "seed": 1,
+ "status": "finished",
+ "end_ns": 3395103,
+ "pfc_pauses": 115,
+ "cnps": 7539,
+ "peak_qlen_bytes": 19287996,
+ "links": {
+  "switches": 0,
+  "max_over_mean_max": null,
+  "max_over_mean_mean": null
+ },
+ "n": 8,
+ "size_bytes": 16777216,
+ "makespan_ns": 3395103,
+ "makespan_over_ideal": 1.2608188343194828
+}
