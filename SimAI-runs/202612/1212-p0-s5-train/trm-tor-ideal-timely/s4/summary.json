@@ -1,0 +1,31 @@
+{
+ "run_id": "202612/1212-p0-s5-train/trm-tor-ideal-timely/s4",
+ "exp_id": "p0-s5-train",
+ "case": "trm-tor-ideal-timely",
+ "seed": 4,
+ "status": "finished",
+ "end_ns": 122342194,
+ "pfc_pauses": 1884,
+ "cnps": 28148,
+ "peak_qlen_bytes": 9410392,
+ "links": {
+  "switches": 24,
+  "max_over_mean_max": 1.086231698067469,
+  "max_over_mean_mean": 1.0593083551565867
+ },
+ "collectives_by_column": {
+  "fwd": {
+   "total_us": 12797.762,
+   "exposed_us": 12797.762
+  },
+  "ig": {
+   "total_us": 18149.424,
+   "exposed_us": 18149.424
+  },
+  "wg": {
+   "total_us": 70062.284,
+   "exposed_us": 4655.917
+  }
+ },
+ "train_end_ns": 122342094
+}

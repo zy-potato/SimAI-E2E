@@ -1,0 +1,31 @@
+{
+ "run_id": "202612/1212-p0-s5-train/trm-tor-ideal-hpcc/s2",
+ "exp_id": "p0-s5-train",
+ "case": "trm-tor-ideal-hpcc",
+ "seed": 2,
+ "status": "finished",
+ "end_ns": 128405456,
+ "pfc_pauses": 0,
+ "cnps": 0,
+ "peak_qlen_bytes": 450580,
+ "links": {
+  "switches": 24,
+  "max_over_mean_max": 1.0980318937464406,
+  "max_over_mean_mean": 1.0532729869549138
+ },
+ "collectives_by_column": {
+  "fwd": {
+   "total_us": 15751.48,
+   "exposed_us": 15751.48
+  },
+  "ig": {
+   "total_us": 22939.711999999996,
+   "exposed_us": 22939.711999999996
+  },
+  "wg": {
+   "total_us": 77219.247,
+   "exposed_us": 4190.644
+  }
+ },
+ "train_end_ns": 128405356
+}

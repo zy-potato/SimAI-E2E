@@ -1,0 +1,31 @@
+{
+ "run_id": "202612/1212-p0-s5-train/trd-tor-ideal-dcqcn/s3",
+ "exp_id": "p0-s5-train",
+ "case": "trd-tor-ideal-dcqcn",
+ "seed": 3,
+ "status": "finished",
+ "end_ns": 85104377,
+ "pfc_pauses": 7786,
+ "cnps": 167,
+ "peak_qlen_bytes": 1957856,
+ "links": {
+  "switches": 24,
+  "max_over_mean_max": 2.46485473289597,
+  "max_over_mean_mean": 1.5547149702162442
+ },
+ "collectives_by_column": {
+  "fwd": {
+   "total_us": 5660.632,
+   "exposed_us": 5660.632
+  },
+  "ig": {
+   "total_us": 5670.663,
+   "exposed_us": 5670.663
+  },
+  "wg": {
+   "total_us": 187352.16100000002,
+   "exposed_us": 15150.547
+  }
+ },
+ "train_end_ns": 85104277
+}
