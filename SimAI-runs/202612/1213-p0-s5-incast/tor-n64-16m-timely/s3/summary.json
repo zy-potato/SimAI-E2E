@@ -15,6 +15,9 @@
  },
  "n": 64,
  "size_bytes": 16777216,
+ "wire_bytes": 17022976,
+ "base_rtt_ns": 8324,
  "makespan_ns": 23023080,
- "makespan_over_ideal": 1.0714678555436223
+ "ideal_ns": 21797651.36,
+ "makespan_over_ideal": 1.0562183796667532
 }

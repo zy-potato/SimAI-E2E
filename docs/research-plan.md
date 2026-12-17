@@ -156,14 +156,14 @@ workload.txt ─► Workload::fire（各 GPU 一个 Sys）
 | 层次 | 指标 | 数据源 |
 | --- | --- | --- |
 | 应用 | 迭代时间、暴露通信时间 | `ncclFlowModel_EndToEnd.csv` |
-| 集合通信 | CCT（及与理想值之比） | `detailed_flows.csv` + fct（按 flow_id/tag 聚合） |
+| 集合通信 | CCT（实际时间；含包头的线速理想值只放括号内作参考） | `detailed_flows.csv` + fct（按 flow_id/tag 聚合） |
 | 推理 | TTFT、TPOT 的网络部分，P50/P99，SLO 达标率 | 流级驱动的 FCT 记录 |
-| 流 | FCT slowdown（FCT/standalone_fct）分布 | fct.txt 第 7、8 列 |
+| 流 | FCT slowdown（FCT/standalone_fct）分布 | fct.txt 第 7、8 列（第 8 列含包头与基线 RTT，但不含 INT 头：HPCC 每包少算 42 B、TIMELY 8 B） |
 | 网络 | 队列峰值和时序、PFC 暂停帧数和时长、CNP 数 | `raw/monitor/` 下的 qlen、pfc、cnp |
 | 路径 | 链路负载不均衡度（如同层上行链路字节数的 max/mean、CoV）、重传字节 | bw 监控（端口级）、NACK/重传计数（需埋点） |
 | 开销 | QP 数、每流状态量、仿真耗时 | 埋点 + manifest |
 
-统计口径：每组配置跑多个种子（≥5），报告均值、P50、P99 和置信区间；理想值用无竞争 standalone 计算，口径写进 `SimAI-runs/analysis/metrics.md`。
+统计口径：每组配置跑多个种子（≥5），报告均值、P50、P99 和置信区间；完成时间一律用实际时间陈述（如“5.63 ms（理想 5.44 ms）”），理想值是含包头的线速下界、只作参考，不用比值下结论（用户 2026-12-18）；Incast 理想值的口径见 `SimAI-runs/analysis/s5.py` 开头说明与 `docs/s5-matrix.md` 9.1 节勘误。
 
 ---
 

@@ -17,8 +17,17 @@ Per-run metrics (all times in ns unless the name says otherwise):
   switch egress queue sampled), link imbalance (metrics.links: busiest switch-to-switch port over the mean, per
   switch: max and mean over switches), train_end_ns (last completion of a collective flow) and the collective time
   per column (metrics.collectives: total and exposed, us).
-- incast (p0-s5-incast): makespan_ns and its ratio to the ideal (one flow's standalone time + (N - 1) x one flow's
-  serialization at the receiver's line rate, as tests/s2/cc.py C3).
+- incast (p0-s5-incast): makespan_ns, ideal_ns (the line-rate lower bound, headers included) and
+  makespan_over_ideal. ideal = base RTT - one packet's serialization + N x one flow's bytes on the wire x 8 /
+  receiver's line rate, where the bytes on the wire are the payload plus, per 4096 B packet, 52 B of headers and the
+  INT space of the CC (DCQCN 0, TIMELY 8, HPCC 42 B: 4148 / 4156 / 4190 B per packet), and the base RTT (2 x one-way
+  delay + one 4096 B packet's serialization per hop) is recovered from fct.txt's standalone column (entry.h qp_finish:
+  base RTT + the flow's bytes with headers but without INT x 8 / bottleneck). The receiver's link serializes the last
+  packet within the N flows' bytes, so the base RTT's share for that hop is taken out: a strict lower bound
+  (TIMELY, N = 4, 4 MiB reaches it within 5 ns). Up to 2026-12-17 the ideal was the standalone time + (N - 1) x
+  payload x 8 / line rate: it left out the headers of N - 1 flows (0.9-2.3% low), so the ratio did not go below
+  1.011 (docs/s5-matrix.md 9.1).
+  Report times as the actual ms with the ideal in parentheses; the ratio is kept only as a field.
 - injected inference flows (flow_file with flows.csv beside it): infer_metrics (TPOT, KV transfer, TTFT) and the
   FCT slowdown of dispatch/combine flows grouped by whether their destination GPU was receiving a KV flow at the
   same time (docs/s5-matrix.md 6.2).
@@ -40,6 +49,10 @@ from infer_metrics import ip_to_node, percentile  # noqa: E402
 
 EXPS = ["p0-s5-incast", "p0-s5-train", "p0-s5-infer", "p0-s5-mixed", "p0-s5-inferkv"]
 LINE_BPS = 400e9
+# Bytes per data packet besides the payload (CustomHeader::GetStaticWholeHeaderSize without INT: PPP 14, IPv4 20,
+# UDP 8, pg 2, seq 8) and the INT space SimpleSeqTsHeader adds per CC_MODE (common.h: 3 NORMAL 5 x 8 + 2, 7 TS 8).
+HEADER_BYTES = 52
+INT_BYTES = {3: 42, 7: 8}
 T95 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262}
 
 
@@ -134,12 +147,19 @@ def run_metrics(run):
     if coll:
         out["train_end_ns"] = train_end
     if man["exp_id"] == "p0-s5-incast":
+        conf = dict(l.split(None, 1) for l in open(run / "run.conf") if len(l.split()) >= 2)
+        mtu, cc_mode = int(conf["PACKET_PAYLOAD_SIZE"]), int(conf["CC_MODE"])
         n = len(fct)
         size = fct[0][1]
-        single = sum(x[4] for x in fct) / n
-        ideal = single + (n - 1) * size * 8 / LINE_BPS * 1e9
-        out["n"], out["size_bytes"] = n, size
+        assert all(x[1] == size for x in fct)
+        pkts = (size - 1) // mtu + 1
+        # the inverse of the standalone column (integer division as in entry.h) gives each flow's base RTT
+        base_rtt = min(x[4] - (size + pkts * HEADER_BYTES) * 8_000_000_000 // int(LINE_BPS) for x in fct)
+        wire = size + pkts * (HEADER_BYTES + INT_BYTES.get(cc_mode, 0))
+        ideal = base_rtt + (n * wire - mtu) * 8 / LINE_BPS * 1e9
+        out["n"], out["size_bytes"], out["wire_bytes"], out["base_rtt_ns"] = n, size, wire, base_rtt
         out["makespan_ns"] = max(x[2] + x[3] for x in fct) - min(x[2] for x in fct)
+        out["ideal_ns"] = ideal
         out["makespan_over_ideal"] = out["makespan_ns"] / ideal
     if has_kinds:
         out["flows"] = M.flows(raw, gen)
@@ -172,7 +192,8 @@ def cmd_metrics(args):
 def scalars(s):
     """The scalar metrics of one summary as name -> value."""
     v = {}
-    for k in ("end_ns", "pfc_pauses", "cnps", "peak_qlen_bytes", "train_end_ns", "makespan_ns", "makespan_over_ideal"):
+    for k in ("end_ns", "pfc_pauses", "cnps", "peak_qlen_bytes", "train_end_ns", "makespan_ns", "ideal_ns",
+              "makespan_over_ideal"):
         if s.get(k) is not None:
             v[k] = s[k]
     if s.get("links"):
@@ -238,7 +259,9 @@ def problems_md(agg):
     L = ["# S5：问题复现（由 `SimAI-runs/analysis/s5.py report` 生成，不要手改）", "",
          "每格为 5 个 SEED 的均值 ± 95% 置信区间半宽（t 分布）。", ""]
     L += ["## 问题一：同步启动的 Incast（p0-s5-incast）", "",
-          "| 拓扑 | N | 每流 | CC | 完成时间 / 理想 | 队列峰值 (MB) | PFC 暂停帧 | CNP |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+          "完成时间为实际时间；括号内的理想时间是含包头的线速下界（基线 RTT − 一个包的串行化 + N × 每流线上字节 × 8 / 400 Gbps，"
+          "每 4096 B 包的线上字节 DCQCN 4148、TIMELY 4156、HPCC 4190），只作参考。", "",
+          "| 拓扑 | N | 每流 | CC | 完成时间 (ms) | 队列峰值 (MB) | PFC 暂停帧 | CNP |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     for topo, ns in (("ro51", (4, 8, 15)), ("tor", (16, 32, 64))):
         for n in ns:
             for size in (4, 16):
@@ -247,7 +270,9 @@ def problems_md(agg):
                     if ("p0-s5-incast", c) not in agg:
                         continue
                     e = "p0-s5-incast"
-                    L.append(f"| {topo} | {n} | {size} MiB | {cc} | {fmt(g(e, c, 'makespan_over_ideal'))} | "
+                    ideal = g(e, c, "ideal_ns")
+                    L.append(f"| {topo} | {n} | {size} MiB | {cc} | {fmt(g(e, c, 'makespan_ns'), 1e6, 3)}"
+                             f"（理想 {ideal[0] / 1e6:.3f}） | "
                              f"{fmt(g(e, c, 'peak_qlen_bytes'), 1e6)} | {fmt(g(e, c, 'pfc_pauses'), 1, 0)} | {fmt(g(e, c, 'cnps'), 1, 0)} |")
     L += ["", "TR-M（DeepEP All-to-All）：", "", "| 拓扑 | CC | 窗口 (ms) | 队列峰值 (MB) | PFC 暂停帧 |", "| --- | --- | --- | --- | --- |"]
     for topo in ("ro51", "tor-ecmp"):

@@ -1,6 +1,6 @@
 # HANDOFF：当前状态与下一步
 
-> 最后更新：2026-12-17。新会话先读本文件；规则和命令见 [CLAUDE.md](CLAUDE.md)。
+> 最后更新：2026-12-18。新会话先读本文件；规则和命令见 [CLAUDE.md](CLAUDE.md)。
 > 维护方式：每次会话结束前更新第 1、2、5、6 节，并在第 8 节最上面加一条日志（可用 `/handoff`）。
 
 ## 1. 一句话状态
@@ -25,6 +25,7 @@
 - 已提交（用户）：根仓库 `ce98963`（2026-12-14，S5 主矩阵 585 次运行与文档）、`7b59710`（2026-12-16，理想 sport 与 `p0-s5-inferkv` 的 105 次运行、重新生成的表与图）。**`7b59710` 尚未推送**（`main` 领先 `origin/main` 1 个提交）。ns-3、SimAI、SimCCL 干净且与远端一致。
 - 已提交并推送（2026-12-17，Claude 经用户授权执行 git）：S5 收尾（`s5-matrix.md` 9.2/9.5/第 10 节、图的新样式与 PDF、状态更新），打 tag `p0-done`。此后 git 操作（含 push）由 Claude 执行，保持三层仓库干净（用户 2026-12-17 授权）。
 - 已提交并推送（2026-12-17）：SimAI `8d4d801`（FIX-032：`GLOBAL_T` 按配置使用），根仓库登记 FIX-032 与指针。
+- 已提交并推送（2026-12-18）：根仓库，S5 Incast 理想时间勘误（只改分析脚本与文档，SimAI 三层未动）。
 
 ## 3. 平台状态（相对课题实验）
 
@@ -118,6 +119,8 @@
 - 拓扑生成器：`SimAI/astra-sim-alibabacloud/inputs/topo/gen_Topo_Template.py`，S1 的参数在 `SimAI-exp/topo/s1/gen.sh`。
 
 ## 8. 会话日志（新的在上）
+
+- **2026-12-18（S5 Incast 理想时间勘误）**：`s5.py` 的 Incast 理想时间 = 单流独占 FCT + (N − 1) × 载荷 × 8 / 400G，后 N − 1 条流没算包头，理想值偏低 0.9–2.3%（比值下限 1.011）。读源码核对：`fct.txt` 第 8 列 = 基线 RTT（`pairRtt`：2 × 单程时延 + 每跳一个 4096 B 包串行化）+ 含 52 B/包头的字节 × 8 / 瓶颈带宽，**不含 INT**（HPCC 42 B、TIMELY 8 B）；线上每包 4148 / 4156 / 4190 B（DCQCN / TIMELY / HPCC，接收端口字节计数核对一致）。新理想 = 基线 RTT − 一个包串行化 + N × 每流线上字节 × 8 / 400G，是严格下界（最接近的 TIMELY 4 MiB N = 4/8 只多 4–5 ns）。重算 180 个 summary（只有比值变、新增 `ideal_ns` 等），`s5_reproduce.sh` 重新生成 `p0-done`：问题一表改为“完成时间 ms（理想 ms）”，图纵轴改为实际 ms、理想画虚线；PDF 去掉 CreationDate，重新生成逐字节相同。文档：`s5-matrix.md` 9.1 勘误与 HPCC 一句改写、`research-plan.md` 指标口径、`s2-network.md` C1 TIMELY 1.0019 的来源、`cc.py` 注释。结论不变；新看到 TIMELY 4 MiB N = 4/8 恰好线速。用户口径（2026-12-18）：完成时间用实际 ms，理想值只放括号里。
 
 - **2026-12-17（FIX-032，来自 Pronoia 推敲）**：Pronoia 阶段 4 插桩发现上游 `common.h` 读入 `GLOBAL_T` 后强制为 1，配 0 静默失效（所有 QP 基线 RTT = maxRtt）。按用户要求在主环境修复（SimAI `8d4d801`，登记 FIX-032，样例 `SimAI.conf` 改 1 保持行为）；`determinism.py --compare` 三种基线 1/8 线程逐字节相同，`GLOBAL_T=0` 时 HPCC 变化（键生效）。`simai-fixes.md` 新增"待提交上游的修复"表，以后统一提 PR。
 

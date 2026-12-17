@@ -35,7 +35,7 @@
 | `p0-s5-incast` | T-RO51_128g（同 rail）、T-ToR_128g（跨机架） | TR-μ：N 打 1，N = 4、8、15（T-RO51，同 rail 最多 15）与 16、32、64（T-ToR），每个发送端 4 MiB 与 16 MiB，同时开始 | CC × N × 大小 | 3 × 12 × 5 = 180 | 约 2 h |
 | `p0-s5-trm` | T-RO51_128g、T-ToR_128g | TR-M（DeepEP，2 层） | CC × 拓扑 | 6 × 5 = 30 | 约 2.5 h |
 
-指标：CCT（Incast 的完成时间 / 理想值）、出口队列峰值与首 RTT 内的队列增长、PFC 暂停帧数、出口利用率。
+指标：CCT（Incast 的完成时间，用实际时间陈述，括号内附含包头的线速理想值作参考，见 9.1 节勘误）、出口队列峰值与首 RTT 内的队列增长、PFC 暂停帧数、出口利用率。
 
 ### 4.2 问题二 / RC2：ECMP 冲突
 
@@ -215,8 +215,9 @@ TPOT 的上升变大（+2.7%），但仍受 KV 占空比限制（7.1 节），�
 
 ### 9.1 问题一（`1213-p0-s5-incast`，180 次运行全部完成；`1212-p0-s5-train` 的 TR-M）
 
-- **Incast 微基准**：队列峰值只取决于 N 和 CC，与每流 4/16 MiB 无关（同一 N 下两者相同）——队列在开始后的头几个 RTT 内堆起，反馈来不及（问题一的机理）。DCQCN 的峰值随 N 增长：T-RO51 同 rail 4.3 / 8.3 / 19.4 MB（N = 4、8、15），T-ToR 17 / 24 / 26 MB（N = 16、32、64，接近 PFC 门限）；PFC 暂停帧随 N 与大小陡增（T-ToR N = 64、16 MiB：DCQCN 8059、TIMELY 14471）。HPCC 队列最小（1.1–22.5 MB）、几乎不触发 PFC，但完成时间至多 1.07–1.16 倍理想值（利用率约 0.95）；TIMELY 在 N ≥ 8 时队列 19–26 MB。
+- **Incast 微基准**：队列峰值只取决于 N 和 CC，与每流 4/16 MiB 无关（同一 N 下两者相同）——队列在开始后的头几个 RTT 内堆起，反馈来不及（问题一的机理）。DCQCN 的峰值随 N 增长：T-RO51 同 rail 4.3 / 8.3 / 19.4 MB（N = 4、8、15），T-ToR 17 / 24 / 26 MB（N = 16、32、64，接近 PFC 门限）；PFC 暂停帧随 N 与大小陡增（T-ToR N = 64、16 MiB：DCQCN 8059、TIMELY 14471）。HPCC 队列最小（1.1–22.5 MB）、几乎不触发 PFC，但完成时间高于理想（利用率约 0.95）：T-RO51 N = 4、4 MiB 0.397 ms（理想 0.347 ms），N = 15、16 MiB 5.46 ms（理想 5.15 ms），T-ToR N = 64、16 MiB 22.89 ms（理想 21.98 ms）；TIMELY 在 N ≥ 8 时队列 19–26 MB。T-RO51 上 4 MiB、N = 4/8 时 TIMELY 以线速完成——0.345 ms（理想 0.345 ms）、0.685 ms（理想 0.685 ms）——代价是 12.7 / 19.3 MB 的队列；DCQCN 同样设置 0.608 ms、1.170 ms。完成时间与理想时间的全表见 `p0-done/problems.md`。
 - **TR-M（DeepEP All-to-All）**：T-RO51 上队列峰值 0.03 MB、无 PFC——DeepEP 的同 rail 发送与每节点去重在 rail-optimized 网络上避免了 Incast；T-ToR 上 DCQCN 平均 **240,347 个 PFC 暂停帧**、队列 13 MB，TIMELY 41,419，HPCC 0——跨机架 All-to-All 的扇入叠加 ECMP 冲突。生成器的专家路由是均匀的（没有热点专家），所以 RC1 的问题一场景是 Incast 微基准与 T-ToR 上的 TR-M；热点专家（负载不均）可作 RC1 的补充场景。
+- **勘误（2026-12-18，只改分析脚本，不影响仿真结果）**：Incast 的“理想时间”原来按“单流独占 FCT + (N − 1) × 每流载荷 × 8 / 400 Gbps”计算（`s5.py`），后 N − 1 条流只算了载荷、没算包头（第一条流的 INT 也没算），理想值偏低 0.9–2.3%，`makespan_over_ideal` 的下限约 1.011 而不是 1。核对源码：`fct.txt` 第 8 列（单流独占 FCT，`entry.h` `qp_finish`）= 基线 RTT（2 × 单程时延 + 每跳一个 4096 B 包的串行化，`common.h` `pairRtt`）+ 含包头的字节 × 8 / 瓶颈带宽，但包头按每包 52 B 计（PPP 14、IPv4 20、UDP 8、pg 2、seq 8），**不含 INT**；线上实际每包还带 CC 的 INT 空间（`SimpleSeqTsHeader`：HPCC 42 B、TIMELY 8 B、DCQCN 0），即每 4096 B 包线上 4148 / 4156 / 4190 B（DCQCN / TIMELY / HPCC），已用接收端口字节计数逐包核对（T-ToR 16 MiB：TIMELY 4156.0、HPCC 4190.0 B/包）。新定义：理想 = 基线 RTT − 一个包的串行化 + N × 每流线上字节 × 8 / 400 Gbps（基线 RTT 由第 8 列反推；接收链路上最后一个包的串行化已在 N × 每流字节内，故从基线 RTT 中减去），是严格下界——180 次运行中完成时间最接近的是 TIMELY 4 MiB N = 4/8，比理想多 4–5 ns。改动：`s5.py` 重算 180 个 `summary.json`（新增 `ideal_ns`、`wire_bytes`、`base_rtt_ns`，`makespan_over_ideal` 改为新定义；`makespan_ns` 等其余字段逐值不变），`problems.md` 问题一表改为“完成时间 ms（理想 ms）”，`s5_cases.csv` 增加 `ideal_ns` 列，`problem1_incast` 图纵轴改为实际完成时间（ms），理想时间画成每根柱上的虚线。影响的只有问题一的 Incast 表与图、本节 HPCC 一句；结论不变（队列峰值、PFC、CNP 不涉及理想值），只是数值更准：旧比值 HPCC 1.065–1.165 → 新 1.042–1.143，DCQCN 1.064–1.784 → 1.051–1.768，TIMELY 1.011–1.355 → 1.000–1.336；新看到的一点是 TIMELY 4 MiB、N = 4/8 恰好线速（旧比值 1.011/1.013 看起来像慢了 1%）。另外：第 8 列不含 INT，所以按它算的 FCT 减速比（`metrics.py`、问题三的分发/合并/KV 减速比）在 HPCC 下对大流偏高至多约 1%（42 / 4148）、TIMELY 0.2%，问题三的结论（P99 约 1.4–2 倍）不受影响；`s2-network.md` C1 中 TIMELY 的 FCT/理想 1.0019 正是这 8 B（8 / 4148 = 0.19%）。
 
 ### 9.2 问题二（`1212-p0-s5-train`，120 次运行全部完成，含理想 sport 分配 30 次）
 

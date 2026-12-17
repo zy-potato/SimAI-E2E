@@ -87,6 +87,8 @@ def c1(out):
         util = sum(mid) / len(mid) / line
         cnp = sum(1 for x in simlib.read_csv(r["dir"], "cnp") if x[1] == f["src"])
         qp = [b for _, b in qp_rates(r["dir"], f["src"])]
+        # standalone (fct.txt column 8) counts 52 B of headers per packet but not the INT space: TIMELY's 8 B time
+        # stamp shows as 1.0019 (8 / 4148) at line rate, HPCC's 42 B as about 1% (docs/s5-matrix.md 9.1)
         ratio = f["fct"] / f["standalone"]
         table.append(("C1", cc, name, f"FCT/ideal {ratio:.4f}", f"sender {util:.4f} of line",
                       f"QP rate {min(qp) / 1e9:.1f}-{max(qp) / 1e9:.1f} G", f"CNP {cnp}"))

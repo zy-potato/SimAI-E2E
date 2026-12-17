@@ -16,6 +16,7 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 
 CCS = ["dcqcn", "timely", "hpcc"]
@@ -29,6 +30,7 @@ STYLE = {
 }
 
 TEXT = "#202020"
+REF = "#303030"   # reference marks (the ideal time)
 GRID = "#EBEBEB"
 EDGE = "#888888"
 
@@ -75,8 +77,8 @@ def bar_kw(cc):
     )
 
 
-def legend(fig):
-    """Single shared legend under the suptitle."""
+def legend(fig, ref_label=None):
+    """Single shared legend under the suptitle; ref_label adds the reference mark drawn by grouped(ref=...)."""
     handles = [
         Patch(
             facecolor=STYLE[cc]["facecolor"],
@@ -87,10 +89,12 @@ def legend(fig):
         )
         for cc in CCS
     ]
+    if ref_label:
+        handles.append(Line2D([], [], color=REF, lw=0.9, ls=(0, (2, 1)), label=ref_label))
     fig.legend(
         handles=handles,
         loc="upper center",
-        ncol=len(CCS),
+        ncol=len(handles),
         bbox_to_anchor=(0.5, 0.94),
         handlelength=1.3,
         handleheight=0.8,
@@ -116,8 +120,9 @@ def val(rows, exp, case, key, scale=1.0):
     return mean, ci
 
 
-def grouped(ax, rows, exp, groups, key, scale=1.0, ylabel=""):
-    """groups: [(label, case prefix)]; one bar per CC in each group."""
+def grouped(ax, rows, exp, groups, key, scale=1.0, ylabel="", ref=None):
+    """groups: [(label, case prefix)]; one bar per CC in each group. ref: a metric drawn as a dashed mark across
+    each bar (the bar's own reference value, e.g. its ideal time)."""
     w = 0.8 / len(CCS)
     for i, cc in enumerate(CCS):
         xs, ms, cis = [], [], []
@@ -127,6 +132,9 @@ def grouped(ax, rows, exp, groups, key, scale=1.0, ylabel=""):
                 xs.append(j + (i - 1) * w)
                 ms.append(m)
                 cis.append(ci)
+                r, _ = val(rows, exp, f"{prefix}-{cc}", ref, scale) if ref else (None, None)
+                if r is not None:
+                    ax.hlines(r, xs[-1] - w * 0.5, xs[-1] + w * 0.5, colors=REF, lw=0.9, ls=(0, (2, 1)), zorder=3)
         ax.bar(
             xs,
             ms,
@@ -140,7 +148,8 @@ def grouped(ax, rows, exp, groups, key, scale=1.0, ylabel=""):
 
 
 def save(fig, out, name):
-    fig.savefig(out / f"{name}.pdf", format="pdf", bbox_inches="tight")
+    # no CreationDate: a rebuild with the same data gives the same bytes (git stays clean)
+    fig.savefig(out / f"{name}.pdf", format="pdf", bbox_inches="tight", metadata={"CreationDate": None})
     fig.savefig(out / f"{name}.png", dpi=300, bbox_inches="tight")
 
 
@@ -153,14 +162,14 @@ def fig_problem1(rows, out):
         groups = [(f"N={n}", f"{topo}-n{n}-16m") for n in ns]
         grouped(
             axes[0][col], rows, "p0-s5-incast", groups,
-            "makespan_over_ideal", ylabel="completion / ideal",
+            "makespan_ns", 1e6, ylabel="completion time (ms)", ref="ideal_ns",
         )
         axes[0][col].set_title(f"{title}, 16 MiB per sender", color=TEXT)
         grouped(
             axes[1][col], rows, "p0-s5-incast", groups,
             "peak_qlen_bytes", 1e6, ylabel="peak egress queue (MB)",
         )
-    legend(fig)
+    legend(fig, "ideal (line rate, headers incl.)")
     fig.suptitle(
         "Problem one: synchronized N-to-1 incast (mean of 5 SEEDs, 95% CI)",
         color=TEXT,
