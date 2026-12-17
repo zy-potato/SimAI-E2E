@@ -1,16 +1,16 @@
 # HANDOFF：当前状态与下一步
 
-> 最后更新：2026-12-13。新会话先读本文件；规则和命令见 [CLAUDE.md](CLAUDE.md)。
+> 最后更新：2026-12-17。新会话先读本文件；规则和命令见 [CLAUDE.md](CLAUDE.md)。
 > 维护方式：每次会话结束前更新第 1、2、5、6 节，并在第 8 节最上面加一条日志（可用 `/handoff`）。
 
 ## 1. 一句话状态
 
-**S5 主矩阵完成（2026-12-13）**：585 次运行全部完成、无失败（`SimAI-runs/202612/1212-p0-s5-train`、`1213-p0-s5-incast`、`1213-p0-s5-infer`、`1213-p0-s5-mixed`），问题一、二、三都已复现，结果见 [docs/s5-matrix.md](docs/s5-matrix.md) 第 9 节，表与图 `SimAI-runs/p0-done/`。**等用户提交**后，队列（`/tmp/claude-1000/s/361859726685/scratchpad/s5run/queue.sh`，若重启丢失见第 5 节命令）自动跑 6 个理想 sport case（30 次）与 `p0-s5-inferkv`（75 次），约 12 小时。
+**P0（S1–S5）完成，下一步 RC1**。S5 共 720 次运行全部完成、无失败（`SimAI-runs/202612/1212-p0-s5-train`、`1213-p0-s5-incast`、`1213-p0-s5-infer`、`1213-p0-s5-mixed`、`1214-p0-s5-inferkv`），问题一、二、三都已复现，结果见 [docs/s5-matrix.md](docs/s5-matrix.md) 第 9、10 节，表与图 `SimAI-runs/p0-done/`（`s5_reproduce.sh` 一键生成）。已提交、推送并打 tag `p0-done`（2026-12-17）。RC1 算法 Pronoia 在 `~/research/projects/SimAI-Pronoia` 中推敲（第 5 节）。
 - 问题一：Incast 的队列峰值只取决于 N（头几个 RTT 堆起）；TR-M 在 T-RO51 上没有 Incast（DeepEP），在 T-ToR 上 DCQCN 平均 24 万个 PFC 暂停帧。
-- 问题二：ECMP 使训练窗口为单一路径的 1.6–2.5 倍；静态 4 QP 降到约 1.3–1.5 倍、方差大。
-- 问题三：撞上 KV 的小流 P99 约 1.4–2 倍；不重叠时 TPOT +0.6–1.8%；静态双优先级在 DCQCN/TIMELY 下消除，HPCC 下因优先级反转变差。
+- 问题二：ECMP 使训练窗口为单一路径的 1.6–2.5 倍；静态 4 QP 约 1.3–1.5 倍、方差大；理想 sport 分配 TR-D 1.02–1.05、TR-M 1.05–1.18 倍。
+- 问题三：撞上 KV 的小流 P99 约 1.4–2 倍；不重叠时 TPOT +0.6–1.8%，KV 加重时 +2.8–4.3%；静态双优先级在 DCQCN/TIMELY 下消除但饿住 TIMELY 的 KV（KV 加重时减速比 2.6 → 6.5），HPCC 下因优先级反转变差。
 - 训推混合（RC3 主场景）：共用网卡时训练窗口 +18–75%；保护 TPOT 的基线都让训练再慢 7–22%，没有两全的基线。
-- RC3 方案（用户 2026-12-12 请 Claude 设计）：(c)，MX-shared 为主、KV 加重推理为辅，`s5-matrix.md` 第 7 节。
+- 遗留（不阻塞 RC1）：ByteScheduler 式在 KV 加重负载下异常（TPOT +14–18%、CNP 约 25 倍），疑为固定 credit 4 MiB 小于每步小流字节，待查（`s5-matrix.md` 9.5 节）。
 
 ## 2. 提交状态
 
@@ -22,7 +22,8 @@
 - 已提交（用户，2026-12-03/04）：根仓库 `36401a8`、`93fdc02`（S3 完成的文档、T3/T4 判据、G10 可选）。
 - 已提交（用户，2026-12-11）：ns-3 `3b53891`（FIX-025、028、029），SimAI `4a767c2`（FIX-025–030），根仓库 `ab6aa68`（S4 全部）。
 - 已提交（用户，2026-12-12）：ns-3 `2d84199`、SimAI `d855c03`（FIX-031），根仓库 `037b9bb`（FIX-031 与 S5 准备）。
-- **未提交（2026-12-13）**：根仓库：`simai-fixes.md`（FIX-031 commit ID）；`infer_flows.py --cache-hit`；`make.sh`（按输出文件判断是否生成，fresh clone 才能重新生成）、新负载 `in-mb1-ch*`、`SHA256SUMS`、各 `in-*/manifest.json`（多记一个参数，流文件不变）；`plans/`（trd.txt、trm.txt、README）；`p0-s5-train/spec.yaml`（加 6 个 ideal case）；新实验 `p0-s5-inferkv`；`s5.py`（只处理已结束的运行）；`s5-matrix.md` 第 7、9 节；S5 的 585 个 `summary.json` 与 `SimAI-runs/p0-done/`；本文件。
+- 已提交（用户）：根仓库 `ce98963`（2026-12-14，S5 主矩阵 585 次运行与文档）、`7b59710`（2026-12-16，理想 sport 与 `p0-s5-inferkv` 的 105 次运行、重新生成的表与图）。**`7b59710` 尚未推送**（`main` 领先 `origin/main` 1 个提交）。ns-3、SimAI、SimCCL 干净且与远端一致。
+- 已提交并推送（2026-12-17，Claude 经用户授权执行 git）：S5 收尾（`s5-matrix.md` 9.2/9.5/第 10 节、图的新样式与 PDF、状态更新），打 tag `p0-done`。此后 git 操作（含 push）由 Claude 执行，保持三层仓库干净（用户 2026-12-17 授权）。
 
 ## 3. 平台状态（相对课题实验）
 
@@ -89,11 +90,10 @@
 
 ## 5. 下一步（下次会话从这里开始）
 
-1. 用户提交（只有根仓库有改动）后，队列自动跑理想 sport case 与 `p0-s5-inferkv`。若队列丢失（重启），手动：`python3 SimAI-exp/tools/run_experiment.py p0-s5-train --only trd-tor-ideal-dcqcn,trd-tor-ideal-timely,trd-tor-ideal-hpcc,trm-tor-ideal-dcqcn,trm-tor-ideal-timely,trm-tor-ideal-hpcc --date 1212 --jobs 2`，再 `python3 SimAI-exp/tools/run_experiment.py p0-s5-inferkv --jobs 2`。
-2. 跑完后 `bash SimAI-runs/analysis/s5_reproduce.sh`（注意：它默认取每个实验最新的批次；ideal case 在 1212 批次里），把理想分配与 KV 加重的结果写进 `s5-matrix.md` 第 9 节；提交；用户打 tag `p0-done`。
-3. 进入 RC1（`research-plan.md` 4.2 节）：首 RTT 队列增长模型 → 先验通道（Incast 规模、消息大小传到每个 QP 的 CC）→ 新 `CC_MODE`。改共用平台代码后用 `determinism.py --compare` 与抽样运行确认 S5 基线不变。
-4. 上游 PR：见 [docs/upstream-prs.md](docs/upstream-prs.md)。
-5. 写论文时说明：TIMELY/DCQCN 参数未随 400G 缩放（`s2-network.md` 7.6）；HPCC 多跳利用率约 0.90（7.8）；集合通信按发起顺序执行（FIX-022）、按连接按序发送（FIX-025）；训练只仿真最后一个微批的窗口（`s3-workload.md` 7.3、7.4）；HPCC 与严格优先级的优先级反转（`s4-baselines.md` 第 7 节，S5 中在真实负载上出现）；网卡令牌桶限速（FIX-031）。
+1. **进入 RC1：Pronoia 在独立的推敲环境中进行**（用户 2026-12-17 决定）：`~/research/projects/SimAI-Pronoia/{Pronoia, network-sim}`，进度、阶段 0–9 与规则见 `SimAI-Pronoia/Pronoia/HANDOFF.md`（在那里启动 Claude Code：`cd ~/research/projects/SimAI-Pronoia/Pronoia && claude --add-dir ../network-sim`）。本仓库在定型前对 Pronoia 只读。定型后的并入原则：先把思路与 `research-plan.md` 4.2 节的 RC1 路线（首 RTT 队列增长模型 → 闭环控制器 → 先验起点 → 训/推分参数 → 一致性校验与回退 → 热启动）对齐，写 `docs/rc1-pronoia.md`（设计、实现位置、验证与消融计划），再改代码（新 `CC_MODE`，在 `SimAI/ns-3-alibabacloud/` 的 `rdma-hw` 中，功能分支 `feat/rc1-pronoia`）。对照数据：`1213-p0-s5-incast` 与 `1212-p0-s5-train` 的 `trm-*`（`s5-matrix.md` 第 10 节）；改共用平台代码后用 `determinism.py --compare` 与抽样运行确认基线不变。
+2. RC3 开工前查清 ByteScheduler 式在 `p0-s5-inferkv` 上的异常（`s5-matrix.md` 9.5 节）。
+3. 上游 PR：见 [docs/upstream-prs.md](docs/upstream-prs.md)。
+4. 写论文时说明：TIMELY/DCQCN 参数未随 400G 缩放（`s2-network.md` 7.6）；HPCC 多跳利用率约 0.90（7.8）；集合通信按发起顺序执行（FIX-022）、按连接按序发送（FIX-025）；训练只仿真最后一个微批的窗口（`s3-workload.md` 7.3、7.4）；HPCC 与严格优先级的优先级反转（`s4-baselines.md` 第 7 节，S5 中在真实负载上出现）；网卡令牌桶限速（FIX-031）；ByteScheduler 式的 credit 与块大小为固定值（原系统自动调）。
 
 ## 5.1 S3 的已定事项（用户 2026-11-27）
 
@@ -117,6 +117,8 @@
 - 拓扑生成器：`SimAI/astra-sim-alibabacloud/inputs/topo/gen_Topo_Template.py`，S1 的参数在 `SimAI-exp/topo/s1/gen.sh`。
 
 ## 8. 会话日志（新的在上）
+
+- **2026-12-17（S5 收尾检查）**：会话曾因额度中断；核对后确认理想 sport（30 次）与 `p0-s5-inferkv`（75 次）已跑完并由用户提交（`7b59710`，未推送），S5 共 720 次运行无失败，四张图已按新样式重做（未提交）。补 `s5-matrix.md` 9.2 理想 sport（TR-D 1.02–1.05、TR-M 1.05–1.18 倍单一路径）、9.5 KV 加重、第 10 节结论与验收；发现 ByteScheduler 式在 KV 加重负载下异常（初步：每步小流字节超过固定 credit），记为待查、不用于结论。用户告知 RC1 算法已拟定思路，命名 Pronoia。
 
 - **2026-12-13（S5 主矩阵完成，自主）**：585 次运行无失败。结果：问题一（Incast 队列在头几个 RTT 堆起；TR-M 的 PFC 只在 T-ToR 上出现）、问题二（ECMP 1.6–2.5 倍）、问题三（小流 P99 1.4–2 倍、TPOT ≤ 1.8%；HPCC + 严格优先级的优先级反转在真实负载出现；静态优先级饿住 TIMELY 的 KV，但 TTFT 由 Prefill 排队决定、不敏感，辅场景主指标改为 KV 传输时间）、训推混合（训练 +18–75%，没有两全的基线）。
 

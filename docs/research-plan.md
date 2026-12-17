@@ -234,7 +234,7 @@ network-sim/                 ← Git 仓库 SimAI-E2E（main）
 1. 搭好 git 结构（本次完成）。
 2. 修复 `AS_SEND_LAT` 单位（已完成）、打开监控并统一格式（已完成）、规范输出路径（已完成）、查清结果不确定的根因并加 SEED（已完成，FIX-009 至 FIX-011）、降低内存占用以支持 512 GPU 分层并行负载（已完成，FIX-012）。
 3. `run_experiment.py`、manifest、`analysis/monitor.py` 已完成；流注入（FIX-014）已完成。
-4. 之后按 [scenario-plan.md](scenario-plan.md) 第 5 节的 S1–S5 推进：S1 拓扑定型已完成（2026-11-25），S2 网络与 CC 基线已完成（2026-11-27，[s2-network.md](s2-network.md)）；下一步 S3 负载，然后 S4 其余基线、S5 问题复现。当前进度和下一步以根目录 `HANDOFF.md` 为准。
+4. 之后按 [scenario-plan.md](scenario-plan.md) 第 5 节的 S1–S5 推进：S1 拓扑定型已完成（2026-11-25），S2 网络与 CC 基线已完成（2026-11-27，[s2-network.md](s2-network.md)）；S3 负载、S4 其余基线、S5 问题复现（[s5-matrix.md](s5-matrix.md)）已于 2026-12-14 完成，下一步 RC1。当前进度和下一步以根目录 `HANDOFF.md` 为准。
 
 ---
 
