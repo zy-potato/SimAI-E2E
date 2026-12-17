@@ -90,7 +90,7 @@
 
 ## 5. 下一步（下次会话从这里开始）
 
-1. **进入 RC1：Pronoia 在独立的推敲环境中进行**（用户 2026-12-17 决定）：`~/research/projects/SimAI-Pronoia/{Pronoia, network-sim}`，进度、阶段 0–9 与规则见 `SimAI-Pronoia/Pronoia/HANDOFF.md`（在那里启动 Claude Code：`cd ~/research/projects/SimAI-Pronoia/Pronoia && claude --add-dir ../network-sim`）。本仓库在定型前对 Pronoia 只读。定型后的并入原则：先把思路与 `research-plan.md` 4.2 节的 RC1 路线（首 RTT 队列增长模型 → 闭环控制器 → 先验起点 → 训/推分参数 → 一致性校验与回退 → 热启动）对齐，写 `docs/rc1-pronoia.md`（设计、实现位置、验证与消融计划），再改代码（新 `CC_MODE`，在 `SimAI/ns-3-alibabacloud/` 的 `rdma-hw` 中，功能分支 `feat/rc1-pronoia`）。对照数据：`1213-p0-s5-incast` 与 `1212-p0-s5-train` 的 `trm-*`（`s5-matrix.md` 第 10 节）；改共用平台代码后用 `determinism.py --compare` 与抽样运行确认基线不变。
+1. **进入 RC1：Pronoia 在独立的推敲环境中进行**（用户 2026-12-17 决定）：`~/research/projects/SimAI-Pronoia/{Pronoia, network-sim}`，进度、阶段 0–9 与规则见 `SimAI-Pronoia/Pronoia/HANDOFF.md`（通过 Remote 新建的会话 cwd 在本仓库，先读 `SimAI-Pronoia/Pronoia/CLAUDE.md` 与其 HANDOFF，用绝对路径工作）。本仓库在定型前对 Pronoia 只读。定型后的并入原则：先把思路与 `research-plan.md` 4.2 节的 RC1 路线（首 RTT 队列增长模型 → 闭环控制器 → 先验起点 → 训/推分参数 → 一致性校验与回退 → 热启动）对齐，写 `docs/rc1-pronoia.md`（设计、实现位置、验证与消融计划），再改代码（新 `CC_MODE`，在 `SimAI/ns-3-alibabacloud/` 的 `rdma-hw` 中，功能分支 `feat/rc1-pronoia`）。对照数据：`1213-p0-s5-incast` 与 `1212-p0-s5-train` 的 `trm-*`（`s5-matrix.md` 第 10 节）；改共用平台代码后用 `determinism.py --compare` 与抽样运行确认基线不变。
 2. RC3 开工前查清 ByteScheduler 式在 `p0-s5-inferkv` 上的异常（`s5-matrix.md` 9.5 节）。
 3. 上游 PR：见 [docs/upstream-prs.md](docs/upstream-prs.md)。
 4. 写论文时说明：TIMELY/DCQCN 参数未随 400G 缩放（`s2-network.md` 7.6）；HPCC 多跳利用率约 0.90（7.8）；集合通信按发起顺序执行（FIX-022）、按连接按序发送（FIX-025）；训练只仿真最后一个微批的窗口（`s3-workload.md` 7.3、7.4）；HPCC 与严格优先级的优先级反转（`s4-baselines.md` 第 7 节，S5 中在真实负载上出现）；网卡令牌桶限速（FIX-031）；ByteScheduler 式的 credit 与块大小为固定值（原系统自动调）。
