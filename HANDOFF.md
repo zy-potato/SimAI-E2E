@@ -24,6 +24,7 @@
 - 已提交（用户，2026-12-12）：ns-3 `2d84199`、SimAI `d855c03`（FIX-031），根仓库 `037b9bb`（FIX-031 与 S5 准备）。
 - 已提交（用户）：根仓库 `ce98963`（2026-12-14，S5 主矩阵 585 次运行与文档）、`7b59710`（2026-12-16，理想 sport 与 `p0-s5-inferkv` 的 105 次运行、重新生成的表与图）。**`7b59710` 尚未推送**（`main` 领先 `origin/main` 1 个提交）。ns-3、SimAI、SimCCL 干净且与远端一致。
 - 已提交并推送（2026-12-17，Claude 经用户授权执行 git）：S5 收尾（`s5-matrix.md` 9.2/9.5/第 10 节、图的新样式与 PDF、状态更新），打 tag `p0-done`。此后 git 操作（含 push）由 Claude 执行，保持三层仓库干净（用户 2026-12-17 授权）。
+- 已提交并推送（2026-12-17）：SimAI `8d4d801`（FIX-032：`GLOBAL_T` 按配置使用），根仓库登记 FIX-032 与指针。
 
 ## 3. 平台状态（相对课题实验）
 
@@ -117,6 +118,8 @@
 - 拓扑生成器：`SimAI/astra-sim-alibabacloud/inputs/topo/gen_Topo_Template.py`，S1 的参数在 `SimAI-exp/topo/s1/gen.sh`。
 
 ## 8. 会话日志（新的在上）
+
+- **2026-12-17（FIX-032，来自 Pronoia 推敲）**：Pronoia 阶段 4 插桩发现上游 `common.h` 读入 `GLOBAL_T` 后强制为 1，配 0 静默失效（所有 QP 基线 RTT = maxRtt）。按用户要求在主环境修复（SimAI `8d4d801`，登记 FIX-032，样例 `SimAI.conf` 改 1 保持行为）；`determinism.py --compare` 三种基线 1/8 线程逐字节相同，`GLOBAL_T=0` 时 HPCC 变化（键生效）。`simai-fixes.md` 新增"待提交上游的修复"表，以后统一提 PR。
 
 - **2026-12-17（S5 收尾检查）**：会话曾因额度中断；核对后确认理想 sport（30 次）与 `p0-s5-inferkv`（75 次）已跑完并由用户提交（`7b59710`，未推送），S5 共 720 次运行无失败，四张图已按新样式重做（未提交）。补 `s5-matrix.md` 9.2 理想 sport（TR-D 1.02–1.05、TR-M 1.05–1.18 倍单一路径）、9.5 KV 加重、第 10 节结论与验收；发现 ByteScheduler 式在 KV 加重负载下异常（初步：每步小流字节超过固定 credit），记为待查、不用于结论。用户告知 RC1 算法已拟定思路，命名 Pronoia。
 

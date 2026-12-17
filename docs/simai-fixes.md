@@ -48,6 +48,7 @@
 | FIX-029 | 新增：优先级通道（G5）——网卡与交换机严格优先级（`PRIORITY_SCHED`）、集合通信的 pg（`COLL_PG`） | 两层 | ns-3 / `qbb-net-device`、`broadcom-egress-queue`；SimAI / `common.h`、`entry.h`；`infer_flows.py --pg` | 已完成 | ns-3 `3b53891`、SimAI `4a767c2`、根仓库 `ab6aa68` | 2026-12-10 |
 | FIX-030 | 新增：RC3 框架层基线——ByteScheduler 式发送调度（`FW_SCHED 1`）、Sincronia 式 coflow 排序（`FW_SCHED 2`） | 前端 | SimAI / `common.h`、`entry.h`；`infer_flows.py`（`coflows.txt`） | 已完成 | SimAI `4a767c2`、根仓库 `ab6aa68` | 2026-12-10 |
 | FIX-031 | 网卡限速不补回被其他 QP 的包耽误的时间：改为令牌桶式（突发一个包），旧方式留作 `NIC_TOKEN_BUCKET 0` | 两层 | ns-3 / `rdma-hw`；SimAI / `common.h` | 已修复 | ns-3 `2d84199`、SimAI `d855c03`、根仓库 `037b9bb` | 2026-12-11 |
+| FIX-032 | `GLOBAL_T` 读入后被强制改为 1，配置为 0 时静默失效 | 前端 | SimAI / `common.h`、`inputs/config/SimAI.conf` | 已修复 | SimAI `8d4d801` | 2026-12-17 |
 
 ## 条目模板
 
@@ -2282,6 +2283,64 @@ uint32_t nic_token_bucket = 1;          // 键 NIC_TOKEN_BUCKET，0 或 1
 
 ---
 
+## FIX-032 `GLOBAL_T` 读入后被强制改为 1，配置为 0 时静默失效
+
+> 状态：已修复 ｜ 仓库与提交：SimAI `8d4d801`（根仓库指针随本条登记一起提交） ｜ 日期：2026-12-17 ｜ 发现：RC1 Pronoia 推敲（`SimAI-Pronoia/Pronoia/reports/2026-12-17-stage4.md`）｜ 验证：见第 5 节
+
+### 1. 标题
+
+`ReadConf` 读入 `GLOBAL_T` 后立即执行 `global_t = 1`，配置写 0 也不起作用：所有 QP 的基线 RTT 都是全网最大 RTT（`maxRtt`），窗口都是 `maxBdp`。没有任何提示。
+
+### 2. 出错位置
+
+SimAI `astra-sim-alibabacloud/astra-sim/network_frontend/ns3/common.h` `ReadConf()` 的 `GLOBAL_T` 分支（上游导入提交 1854d899 即如此）；`global_t` 在 `entry.h` 的 5 处建 QP 时选择 `maxRtt`/`pairRtt`、`maxBdp`/`pairBdp`。上游样例配置 `inputs/config/SimAI.conf` 写的是 `GLOBAL_T 0`（同样被改写为 1）。
+
+### 3. 出错原因
+
+上游代码在读取后用常量覆盖了配置值（原 HPCC 仿真器 `third.cc` 按配置使用）。`pairRtt` 本身是对的：单条流线速、空网络下实测的 RTT 只比 `pairRtt` 多 6.2 ns（2 跳）、12.4 ns（4 跳），即每跳约 3 ns 的包头与 ACK 串行化，远小于一个包（400G 下 83 ns）（`SimAI-Pronoia/Pronoia/runs/202612/1217-rc1-pronoia-diag-solo`，T-RO51 与 T-ToR）。
+
+### 4. 出错后果
+
+- **本项目基线不受影响**：DCQCN、TIMELY、HPCC 的配置都是 `GLOBAL_T 1`（HPCC `run.py`，`s2-network.md` 第 2 节），修复前后逐字节相同（第 5 节）。
+- **需要每对主机基线 RTT 的算法静默出错**（实测）：RC1 Pronoia 的排队时延 = RTT − 基线 RTT，配置 `GLOBAL_T 0` 实际用的是 `maxRtt`（T-RO51/T-ToR 128 GPU 为 8324 ns）。机架内/同 rail 的流（真实基线 4.17 µs）把排队时延少算 4.16 µs，以为队列是空的；跨机架的流看到真实队列。两流打一个接收端时长 RTT 流被持续压低：`K_min` = 0.5 BDP 时份额比 86 : 1（T-ToR，5 SEED），四流 151 : 1。
+- 以后任何设 `GLOBAL_T 0` 的实验（含 HPCC 的每对 T）都会得到 `maxRtt` 的结果而不自知。
+
+### 5. 修改方案
+
+- 删去覆盖语句，`GLOBAL_T` 按配置使用（上游默认值仍为 1）。
+- 上游样例 `inputs/config/SimAI.conf` 的 `GLOBAL_T 0` 改为 1：它原来实际按 1 运行，改写后用该样例的行为不变（本项目不用这个文件）。
+- 是否必须改：本项目的基线不需要（都配 1）；但这是"配置键被静默忽略"的正确性缺陷，RC1 的 Pronoia 依赖每对的基线 RTT（并入主环境时需要），所以修。修复只改变配置为 `GLOBAL_T 0` 的运行。
+- 上游 PR：提交时同时说明样例配置的改动（否则用该样例的用户会从 `maxBdp` 窗口变成每对窗口）。
+
+验证（2026-12-17，`build.sh` 完整编译）：
+
+| 测试 | 结果 |
+| --- | --- |
+| `determinism.py --compare`（`determinism-ref.txt`） | DCQCN、TIMELY、HPCC，1/8 线程，与参考逐字节相同 |
+| 同上，`SIMAI_SET=GLOBAL_T=0` | DCQCN、TIMELY 不变（它们的速率律不用 `m_baseRtt`）；HPCC 结束时刻 2,045,776 → 2,047,601 ns（键生效），1/8 线程相同 |
+| Pronoia 推敲检出的 `deploy/check.sh --infer`（本修复 + Pronoia 补丁） | 确定性三项 PASS；三种基线的 Incast（ro51-n8 HPCC、tor-n16 DCQCN、tor-n32 TIMELY）与 `p0-s5-incast` 逐项相同；Pronoia：tor-n64（发送端全部跨机架，`pairRtt` = `maxRtt`）不变，ro51-n8-16m 与 mb2-rr 因 `GLOBAL_T 0` 生效而变；同一二进制配 `GLOBAL_T 1` 时与修复前的指纹逐流相同（`SimAI-Pronoia/Pronoia/runs/202612/1217-rc1-pronoia-*-gt1`），即变化只来自本修复 |
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码（common.h ReadConf）
+      } else if (key.compare("GLOBAL_T") == 0) {
+        conf >> global_t;
+        global_t = 1;
+```
+
+```cpp
+// 修复后
+      } else if (key.compare("GLOBAL_T") == 0) {
+        conf >> global_t;  // FIX-032: the value is used as configured (upstream overwrote it with 1)
+```
+
+```
+# inputs/config/SimAI.conf（上游样例）：GLOBAL_T 0 → GLOBAL_T 1（原来实际就是 1）
+```
+
+---
+
 ## 待处理问题
 
 已发现、尚未修复的问题。修复时按模板转为正式的 `FIX-NNN` 条目。
@@ -2296,3 +2355,12 @@ uint32_t nic_token_bucket = 1;          // 键 NIC_TOKEN_BUCKET，0 或 1
 | NVLS 配跨服务器的 GPU 组时一条流都不发 | SimCCL / 前端 | 实测：`AS_NVLS_ENABLE=1`、16 GPU 组（2 台服务器）；现在返回 2 而不是假成功。8 GPU 组正常 | 用到时再查；实验不要这样配置 |
 | `SimAI.log` 写到 `/etc/astra-sim/`，目录不存在时日志被禁用 | `MockNcclLog.h` `LOG_PATH` | 只丢调试日志，不影响结果 | 需要调试日志时再改 |
 | ns-3 路径不仿真 PP（2026-11-27，S3 调查） | `Sys.cc` `mock_nccl_grobal_group_init()`、`mock_nccl_comms_init()` 写死 `PP_size = 1`；SimCCL 的 PP 组为空；`pp_comm` 只进结束时的解析报告 | `pp > 1` 的负载没有 PP 流量，且 DP 组按 `all_gpus/TP` 划分（比真实大 PP 倍） | 不修；S3 的生成器只产出 `pp: 1`（`docs/s3-workload.md` 第 2 节） |
+
+## 待提交上游的修复
+
+本项目发现的上游 SimAI 缺陷，在本仓库的 fork 中修复并按上表登记，以后统一向上游提 PR（用户 2026-12-17）。
+
+| 编号 | 上游位置 | PR 时注意 |
+| --- | --- | --- |
+| FIX-032 | `common.h` `ReadConf` | 同时改样例 `inputs/config/SimAI.conf` 的 `GLOBAL_T`，保持样例行为 |
+

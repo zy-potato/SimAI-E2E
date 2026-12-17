@@ -63,7 +63,7 @@ HPCC 论文第 5.1 节原文要点：
 | `EWMA_GAIN`、`FAST_RECOVERY_TIMES`、`CLAMP_TARGET_RATE` | 1/256、1、0 | 1/256、1、0 | — | — | `run.py` |
 | `MIN_RATE` | 100 Mb/s | **1000 Mb/s** | **1000 Mb/s** | **1000 Mb/s** | `run.py` |
 | `HAS_WIN`、`VAR_WIN` | 1、1 | **0、0** | **0、0** | 1、1 | `run.py`；正文“neither of them limits inflight bytes” |
-| `GLOBAL_T` | 0 | **1** | **1** | **1** | `run.py`；T 取全网最大 RTT（正文：略大于最大 RTT） |
+| `GLOBAL_T` | 0 | **1** | **1** | **1** | `run.py`；T 取全网最大 RTT（正文：略大于最大 RTT）。FIX-032 之前平台读入后强制为 1，配 0 也不生效；基线本就配 1，不受影响 |
 | `FAST_REACT` | 1 | **0** | **0** | 1 | `run.py` |
 | `ACK_HIGH_PRIO` | 0 | **1** | **1** | 0 | `run.py` |
 | `INT_MULTI` | 1 | — | — | **16**（8） | `run.py` Bw/25 |
