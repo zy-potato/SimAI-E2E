@@ -120,6 +120,8 @@
 
 ## 8. 会话日志（新的在上）
 
+- **2026-12-18（章节与场景的主次划分，用户确定）**：三项内容按问题机理划分（发多快 / 走哪条路 / 谁先发），不按场景划分。第 3–5 章每项只做一个主场景（完整对比、消融、敏感性）和一个次场景（证明通用）：RC1 训练 TR-M 与 N 打 1（主）、推理 P→D Incast（次）；RC2 训练 TR-D/TR-M（主）、MX-sep（次）；RC3 MX-shared（主）、KV 加重推理（次）。第 6 章联合评估在训练、推理、训推混合三个场景都做（训推混合为重点），配置为基线组合、单独开启每一项、三者全开、逐一关闭；单独开启的配置兼作各项在其余场景不劣于基线的证明。写入 `scenario-plan.md` 4.4 节、`research-plan.md` 0.2 与 4.2 节、CLAUDE.md。三项是否同时开发、所有仿真共用一个总内存上限（user slice）暂不决定。注意：ns-3 工作树中有另一会话未提交的 FIX-033（`mtp/model/logical-process.*`），本次未动。
+
 - **2026-12-18（S5 Incast 理想时间勘误）**：`s5.py` 的 Incast 理想时间 = 单流独占 FCT + (N − 1) × 载荷 × 8 / 400G，后 N − 1 条流没算包头，理想值偏低 0.9–2.3%（比值下限 1.011）。读源码核对：`fct.txt` 第 8 列 = 基线 RTT（`pairRtt`：2 × 单程时延 + 每跳一个 4096 B 包串行化）+ 含 52 B/包头的字节 × 8 / 瓶颈带宽，**不含 INT**（HPCC 42 B、TIMELY 8 B）；线上每包 4148 / 4156 / 4190 B（DCQCN / TIMELY / HPCC，接收端口字节计数核对一致）。新理想 = 基线 RTT − 一个包串行化 + N × 每流线上字节 × 8 / 400G，是严格下界（最接近的 TIMELY 4 MiB N = 4/8 只多 4–5 ns）。重算 180 个 summary（只有比值变、新增 `ideal_ns` 等），`s5_reproduce.sh` 重新生成 `p0-done`：问题一表改为“完成时间 ms（理想 ms）”，图纵轴改为实际 ms、理想画虚线；PDF 去掉 CreationDate，重新生成逐字节相同。文档：`s5-matrix.md` 9.1 勘误与 HPCC 一句改写、`research-plan.md` 指标口径、`s2-network.md` C1 TIMELY 1.0019 的来源、`cc.py` 注释。结论不变；新看到 TIMELY 4 MiB N = 4/8 恰好线速。用户口径（2026-12-18）：完成时间用实际 ms，理想值只放括号里。
 
 - **2026-12-17（FIX-032，来自 Pronoia 推敲）**：Pronoia 阶段 4 插桩发现上游 `common.h` 读入 `GLOBAL_T` 后强制为 1，配 0 静默失效（所有 QP 基线 RTT = maxRtt）。按用户要求在主环境修复（SimAI `8d4d801`，登记 FIX-032，样例 `SimAI.conf` 改 1 保持行为）；`determinism.py --compare` 三种基线 1/8 线程逐字节相同，`GLOBAL_T=0` 时 HPCC 变化（键生效）。`simai-fixes.md` 新增"待提交上游的修复"表，以后统一提 PR。
