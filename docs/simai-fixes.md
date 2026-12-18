@@ -49,6 +49,7 @@
 | FIX-030 | 新增：RC3 框架层基线——ByteScheduler 式发送调度（`FW_SCHED 1`）、Sincronia 式 coflow 排序（`FW_SCHED 2`） | 前端 | SimAI / `common.h`、`entry.h`；`infer_flows.py`（`coflows.txt`） | 已完成 | SimAI `4a767c2`、根仓库 `ab6aa68` | 2026-12-10 |
 | FIX-031 | 网卡限速不补回被其他 QP 的包耽误的时间：改为令牌桶式（突发一个包），旧方式留作 `NIC_TOKEN_BUCKET 0` | 两层 | ns-3 / `rdma-hw`；SimAI / `common.h` | 已修复 | ns-3 `2d84199`、SimAI `d855c03`、根仓库 `037b9bb` | 2026-12-11 |
 | FIX-032 | `GLOBAL_T` 读入后被强制改为 1，配置为 0 时静默失效 | 前端 | SimAI / `common.h`、`inputs/config/SimAI.conf` | 已修复 | SimAI `8d4d801` | 2026-12-17 |
+| FIX-033 | MTP：非相邻 LP 之间的事件并发地往对方的信箱 `std::map` 插入新键，map 损坏，线程死循环或段错误 | 网络层 | ns-3 / `mtp/model/logical-process` | 已修复 | ns-3 `52fe1cb`（SimAI `a8ba6ac` 更新指针） | 2026-12-18 |
 
 ## 条目模板
 
@@ -2339,6 +2340,90 @@ SimAI `astra-sim-alibabacloud/astra-sim/network_frontend/ns3/common.h` `ReadConf
 # inputs/config/SimAI.conf（上游样例）：GLOBAL_T 0 → GLOBAL_T 1（原来实际就是 1）
 ```
 
+## FIX-033 MTP：非相邻 LP 之间的事件并发地往对方的信箱 `std::map` 插入新键，map 损坏，线程死循环或段错误
+
+> 状态：已修复 ｜ 仓库与提交：ns-3 `52fe1cb`（SimAI `a8ba6ac` 更新指针） ｜ 日期：2026-12-18 ｜ 发现：RC1 Pronoia 推敲（Incast 运行偶发卡住，`SimAI-Pronoia/Pronoia/reports/2026-12-18-t4.md`）｜ 验证：见第 5 节
+
+### 1. 标题
+
+`LogicalProcess::ScheduleWithContext` 向另一个 LP 发事件时执行 `remote->m_mailbox[m_systemId].push_back(...)`。信箱 `m_mailbox` 是 `std::map`，运行前只为有链路相连的邻居建好键；**不相邻**的 LP 第一次发来事件时，`operator[]` 在发送方的线程里往接收方的 map 插入新键。同一轮里两个线程同时这样做（或一个插入、一个查找），map 被并发修改而损坏。
+
+### 2. 出错位置
+
+ns-3 `simulation/src/mtp/model/logical-process.cc` `LogicalProcess::ScheduleWithContext`（跨 LP 分支）与 `ReceiveMessages`；键在 `CalculateLookAhead` 中只为邻居建立。上游 MTP 代码即如此（导入提交 `fac6db9`）。
+
+### 3. 出错原因
+
+非相邻 LP 之间的事件来自前端：每条流完成时 `qp_finish` 在发送端 LP 上执行，再用 `ScheduleWithContext(did, …, receiver_qp_finish, …)` 通知接收端主机（主机与主机之间隔着交换机，不相邻）；FIX-020 的依赖通知（`dag_dep_done`）同理。Incast 中多条流在同一轮完成时，各发送端 LP（分在不同线程）第一次向同一个接收端 LP 发事件，并发插入同一个 `std::map`。插入要旋转红黑树，没有锁就会把树弄坏。
+
+### 4. 出错后果
+
+- **实测**（2026-12-18）：Pronoia m29 + 单向时延的 Incast（流几乎同时结束），2 线程 200 次运行中 1 次卡住：主线程在轮末屏障空转，另一线程停在 `std::_Rb_tree_increment` ← `LogicalProcess::ReceiveMessages`（`prlimit` 打开 core 后 `kill -ABRT` 取得的 core，gdb 栈），即遍历已损坏的 `m_mailbox` 无限循环，两个线程各占 100% CPU，`fct.txt` 只写出 9/15 条、`meta.csv` 为空，直到运行器 1800 s 超时。同一配置重跑（1、2 线程）都正常完成，说明是线程竞争而非仿真逻辑。压力测试（ro51-n15-4m，m29 + 单向时延，4 线程，400 次）：修复前 4 次段错误（rc 139，`fct.txt` 缺 3–4 条流），修复后见第 5 节。
+- Pronoia 推敲中此前的 3 次卡住/超时（`1217-rc1-pronoia-fair` ro51-n4-4m-b、`1218-rc1-pronoia-step3-ref2628` ro51-n4-4m-m26 两次）都是 Incast 收尾时的同一症状。
+- 推导：本文"待处理问题"中 2026-12-10 的偶发卡住与段错误（`platform.py` L2 的 `ar_dp_tp1`、`ag_tp8`）与此吻合：集合通信的流完成同样跨 LP 通知接收端。
+- **不静默**：卡住或崩溃的运行状态不是 `finished`，运行器与测试会判失败；已完成的运行结果正确（竞争只发生在插入键时，不改变事件内容与顺序）。DCQCN、TIMELY、HPCC 的流结束时刻分散，同一轮里首次并发插入的机会小，所以 S5 的 720 次运行没有遇到。
+
+### 5. 修改方案
+
+- 邻居的信箱仍在运行前建好，运行中 **map 结构不再改变**（每个 vector 只由对应的发送 LP 所在线程写入，与原来相同），查找不加锁。
+- 非邻居发来的事件放进新的 `m_farMailbox`，在一个全局互斥锁下插入（只有流完成、依赖通知这类事件，很少）。
+- `ReceiveMessages`（第 3 阶段，没有线程发送事件）把两个 map 按发送 LP 编号升序合并遍历——两者的键不相交，这正是原来单个 map 的遍历顺序，所以事件编号与结果逐字节不变。
+
+验证（2026-12-18，完整编译）：
+
+| 测试 | 结果 |
+| --- | --- |
+| `determinism.py --compare`（`determinism-ref.txt`） | DCQCN、TIMELY、HPCC，1/8 线程，与参考逐字节相同 |
+| Pronoia 推敲检出（本修复 + `pronoia` 分支）的压力测试，见第 4 节 | ro51-n15-4m（m29 + 单向时延，4 线程，`SimAI-Pronoia` 检出的分支编译）：修复前 400 次中 4 次段错误；修复后 800 次全部完成，且 800 次的 `fct.txt` 排序后全部相同、与运行器 2 线程的结果相同（MD5 `0913954947f4…`）。Pronoia 以旧配置键（`PRONOIA_FAIR 0`、`PRONOIA_OWD 0`）复现修复前的三个指纹（`deploy/expected.txt` 中 tor-n64-4m、ro51-n8-16m-e05、mb2-rr-e05），`check.sh` 的三种基线 Incast 与 `p0-s5-incast` 逐项相同 |
+
+### 6. 原代码与修复后的代码
+
+```cpp
+// 原代码（logical-process.cc）
+void LogicalProcess::ReceiveMessages () {
+  m_pendingEventCount = 0;
+  for (auto &item : m_mailbox) {
+      auto &queue = item.second;
+      std::sort (queue.begin (), queue.end (), std::greater<> ());
+      ...
+}
+void LogicalProcess::ScheduleWithContext (LogicalProcess *remote, ...) {
+  ...
+  else {
+      ev.key.m_uid = EventId::UID::INVALID;
+      remote->m_mailbox[m_systemId].push_back (std::make_tuple (m_currentTs, m_systemId, m_uid, ev));
+  }
+}
+```
+
+```cpp
+// 修复后
+static std::mutex g_farMailboxMutex;  // logical-process.h 另有成员 m_farMailbox（与 m_mailbox 同类型）
+void LogicalProcess::ReceiveMessages () {
+  m_pendingEventCount = 0;
+  auto near = m_mailbox.begin ();
+  auto far = m_farMailbox.begin ();
+  while (near != m_mailbox.end () || far != m_farMailbox.end ()) {
+      bool fromNear = far == m_farMailbox.end () || (near != m_mailbox.end () && near->first < far->first);
+      auto &queue = fromNear ? (near++)->second : (far++)->second;
+      std::sort (queue.begin (), queue.end (), std::greater<> ());
+      ...
+}
+void LogicalProcess::ScheduleWithContext (LogicalProcess *remote, ...) {
+  ...
+  else {
+      ev.key.m_uid = EventId::UID::INVALID;
+      auto item = remote->m_mailbox.find (m_systemId);  // neighbours, keys made before the run
+      if (item != remote->m_mailbox.end ())
+        item->second.push_back (std::make_tuple (m_currentTs, m_systemId, m_uid, ev));
+      else {
+          std::lock_guard<std::mutex> lock (g_farMailboxMutex);
+          remote->m_farMailbox[m_systemId].push_back (std::make_tuple (m_currentTs, m_systemId, m_uid, ev));
+      }
+  }
+}
+```
+
 ---
 
 ## 待处理问题
@@ -2347,7 +2432,7 @@ SimAI `astra-sim-alibabacloud/astra-sim/network_frontend/ns3/common.h` `ReadConf
 
 | 问题 | 位置 | 影响 | 计划 |
 | --- | --- | --- | --- |
-| 偶发：一次段错误、一次卡住（2026-12-10，同一批 `platform.py` L2，FIX-025 之后、FIX-026 之前的二进制） | 最可能是 FIX-027（另见 FIX-026），未能逐次确认。`ar_tp8` 段错误见 FIX-026；后来 `ag_tp8` 又有一次段错误（FIX-026 之后、FIX-027 之前）；`ar_dp_tp1`（T-RO51，128 GPU 环）在完成 25,199/260,096 条流后 20 分钟无任何输出，1200 秒超时 | 两者都不静默（非 `finished`，测试判失败）。同一配置是确定的，所以卡住只能来自线程间的竞争或死锁，不是仿真逻辑。之后单独重跑：`ar_tp8` 新旧二进制共 48 次（含 24 次高负载 gdb）、`ar_dp_tp1` 新旧各 1 次，全部正常完成；`ar_dp_tp1` 在 FIX-025+026 上 1.863 ms 完成 | 继续观察：再出现时保留运行目录，卡住时用 `gdb -p`（需 root 或 `ptrace_scope=0`）取全部线程的栈；S5 的批量运行统计出现率 |
+| ~~偶发：一次段错误、一次卡住（2026-12-10，`platform.py` L2）~~ | 与 FIX-033 的症状吻合（集合通信的流完成跨 LP 通知接收端） | 已转为 FIX-033（2026-12-18）；若修复后再出现，按 FIX-033 第 4 节的方法（`prlimit --core` + `kill -ABRT` 取 core）取栈 | — |
 | 512 GPU 单个 Ring 组仍跑不了 | 负载本身：全部 GPU 一个组做 Ring AllReduce，流数约与 GPU 数的平方成正比，每条流约 2.4 KB | FIX-012 去掉了 2.5 GB 基础占用（16 GPU 由 2.6 GB 降到 0.2 GB）。单 Ring 组 512 GPU 约 840 万条流，仍需约 20 GB；分层并行组（TP=8 机内 + DP 跨机）512 GPU 可以跑，见“FIX-009 至 FIX-012 的验证”。2026-11-02 的单 Ring 512 GPU 测试曾耗尽内存导致整机卡顿，**本机跑大规模仿真必须加内存硬上限并禁用交换** | 512 GPU 实验用分层并行组；确实需要单 Ring 组时到大内存服务器上跑 |
 | 丢包后没有超时重传，流会永远卡住 | ns-3 `rdma-hw.cc`：只有收到乱序包时发 NACK 的 go-back-N，没有任何重传定时器 | 实测（FIX-013 之后，P0 拓扑，DCQCN）：`ERROR_RATE_PER_LINK 1e-4` 时运行卡住，只完成 3,742/7,680 条流；1e-5 时 SEED 1、3 跑完，SEED 2 卡住。推导：丢掉一条流的最后一个数据包，或丢掉 ACK/NACK 后，发送端再也收不到触发重传的信号 | 本项目在无损 RoCE（PFC）下实验，误码率一律为 0，不受影响。要做丢包实验，先按网卡的重传超时（RoCE 的 local ACK timeout）加超时重传，并登记为新条目 |
 | ~~每条流（每个 chunk / 每步）都新建一个 QP，sport 递增~~（F11） | `entry.h` `SendFlow` | 已转为 FIX-025（2026-12-10） | — |
@@ -2363,4 +2448,4 @@ SimAI `astra-sim-alibabacloud/astra-sim/network_frontend/ns3/common.h` `ReadConf
 | 编号 | 上游位置 | PR 时注意 |
 | --- | --- | --- |
 | FIX-032 | `common.h` `ReadConf` | 同时改样例 `inputs/config/SimAI.conf` 的 `GLOBAL_T`，保持样例行为 |
-
+| FIX-033 | ns-3 `mtp/model/logical-process.cc` | 上游 MTP 模块的缺陷；说明非邻居 LP 的事件来自前端（流完成、依赖通知），附压力测试 |
