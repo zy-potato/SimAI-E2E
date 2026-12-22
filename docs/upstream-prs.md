@@ -1,65 +1,110 @@
-# 给上游提交的 PR
+# 上游 PR 总览
 
-> 决定（用户 2026-12-11）：不再用研究分支 `e2e-main` 直接向上游提 PR（aliyun/SimAI #313 关闭或改为草稿），改为从上游 `master` 拉独立分支，每个 PR 只含一个对所有 SimAI 用户都有用的修复，附问题说明与验证。研究专用的功能（注入流、RC2/RC3 基线开关、监控输出格式、放置等）不提交。
-> 分工：Claude 准备补丁（`docs/upstream/*.patch`，基于上游 `master`，在上游代码上编译并验证）、PR 标题与说明；用户建分支、提交、推送并在网页上开 PR（CLAUDE.md 规则 3）。
+> 状态日期：2026-12-22。共 **18 个 PR 开着**（SimAI 11 个、ns-3 7 个），CLA 全部通过，与 `master` 无冲突，等维护者审查。还没有任何一个收到评审意见。
+> 规则（用户 2026-12-11）：从上游 `master` 拉独立分支，每个 PR 只含一个对所有 SimAI 用户有用的修复；研究专用功能不提交。
+> 2026-12-22 起用户授权 Claude 直接完成建分支、推送和开 PR（开 PR 用的是本机 git 保存的 GitHub 凭据调 API）。
 
-## 0. 进度（2026-12-22 起 Claude 无人值守批量提交，进行中）
+## 1. 你接下来要做的事
 
-用户 2026-12-22 授权 Claude 直接完成所有上游 PR（建分支、推送、开 PR）。PR 分支工作目录：`~/research/projects/simai-pr-b`（SimAI，增量编译试验树）、`simai-pr`（上游原版基线，不要改）、`ns3-pr`（ns-3）。已开：SimAI #320（FIX-032）、#321（FIX-015）、#322（并发 exit）、#323（FIX-009，依赖 ns-3 #27）；ns-3 #27（FIX-033）。下文第 1–4 节是 2026-12-11 的旧计划，完成后整体改写。
+| 序号 | 什么时候 | 做什么 |
+| --- | --- | --- |
+| 1 | 现在 | **不用做任何事。** 每一两周看一次 GitHub 通知即可。上游合并外部 PR 很慢：近一年合并过的几个里，快的 1 天、慢的 5 周，另有二十多个别人的 PR 开着、最早的两年多；最近一次合并是 2026-09-20。 |
+| 2 | 收到评审意见时 | 把 PR 链接发给 Claude，说“处理这个 PR 的意见”。 |
+| 3 | 维护者开始合并时 | 按下面第 2 节的“依赖”顺序。若维护者问先合哪个，回复：ns-3 [#27](https://github.com/aliyun/ns-3-alibabacloud/pull/27) 先于 SimAI #323；SimAI #322 先于 #323、#324；ns-3 #31 与 SimAI #326 一起；SimAI #325 与 SimCCL #5 一起。 |
+| 4 | ns-3 的 PR 合并后 | SimAI `master` 记录的 ns-3 子模块提交需要更新。维护者一般自己做；没做的话让 Claude 开一个更新子模块指针的 PR。 |
+| 5 | 4–6 周后 | 看 [SimCCL #5](https://github.com/aliyun/SimCCL/pull/5)（别人提的，SimAI #325 依赖它）。还没动静就让 Claude fork SimCCL，用备用补丁 `docs/upstream/SimCCL-tp1-ep-groups.patch` 另开一个。它的 v2.30 改动里有整段重复的代码，可以先在 #5 留言提醒（草稿见下）。 |
+| 6 | 有空时 | 决定第 4 节里前两项要不要在上游开 issue（需要的话让 Claude 开）。 |
+| 7 | 全部处理完后 | 清理本地工作目录（第 6 节）。 |
 
-## 1. 上游现状（2026-12-11 核对）
+SimCCL #5 的留言草稿（可选）：
 
-- aliyun/SimAI `master` = `a57d765`，自我们分出后没有新提交。#313（`zy-potato:e2e-main` → `master`）开着：标题“e2e main”、无说明，6 条意见全部来自 Copilot 机器人（10-31，针对当时的监控修复），无人工评审。因为源分支就是 `e2e-main`，每次研究推送都会进入该 PR；且 `.gitmodules` 把 ns-3、SimCCL 指向个人 fork，上游无法合并。
-- aliyun/ns-3-alibabacloud `master`：我们已提 #26（FIX-001/002，2026-11-11 起开着）。#21（他人）修 `RdmaHw::SendPacketComplete` 缺少 return 的未定义行为，与 N2 有重叠，N2 说明中注明。上游另有未合并的 `SimAI_qpReuse` 分支（2025-05，36 个文件的重构，含 QP 复用），与 N2 方向相同但互不依赖。
+> The v2.30 hunk in `MockNcclGroup.cc` seems to be applied twice (`if (_TP_size > 1) {` is nested and the `else if (_TP_size == 1)` block appears two times). It compiles and works, but could be reduced to one block. aliyun/SimAI#325 depends on this fix.
 
-## 2. 计划
+论文开题与实验**不需要**等这些 PR：研究平台（`SimAI/` 的 `sender`、ns-3 的 `e2e` 分支）已经包含对应的修复，本次没有改动研究平台的任何源码，已有实验结果不受影响。
 
-| 编号 | 仓库 | 内容 | 对应 | 依赖 | 状态 |
-| --- | --- | --- | --- | --- | --- |
-| U1 | SimAI | `AS_SEND_LAT` 单位错误（多乘 1000，实际单位为 µs） | FIX-003 | — | **补丁与说明已备好**，待用户开 PR |
-| U2 | SimAI | 集合通信执行顺序 LIFO → FIFO（多路径下各 rank 顺序不一致而相互等死） | FIX-022 | — | **补丁与说明已备好**，待用户开 PR |
-| U3 | SimAI | MTP 竞争：`SendFlow` 日志在临界区外往共享 map 插入；`boostedTick` 读正在删除的 `Sys` | FIX-027、FIX-026 | — | **补丁与说明已备好**，待用户开 PR |
-| N2 + U5 | ns-3 + SimAI | “发送完成”在第一个包就报告（包长 < 9000 时）；同一连接上多步并发；改为按消息报告完成、每连接一个持久 QP 按序发送 | FIX-025 | U5 需 N2 合并后更新子模块指针 | 待准备 |
-| N1 | ns-3 | NVSwitch 不发 PFC，NVLink incast 丢包卡死 | FIX-024 | — | 待准备 |
-| N3 | ns-3 | 串行化时间与发包间隔向下取整到整纳秒，发送比标称速率快 1.2–4.5% | FIX-018 | — | 待准备 |
-| U4 + N4 | SimAI + ns-3 | 结果随线程数变化：接收端工作在发送端 LP 上执行；ECN/PINT 共用随机数；加 `SEED` | FIX-009–011 | — | 待准备 |
-| S1 + U6 | SimCCL + SimAI | TP=1 时 EP、DP_EP 组为空，All-to-All 静默不发流 | FIX-019 | — | 待准备 |
-| N0 | ns-3 | HPCC INT 偏移、PFC 恢复崩溃 | FIX-001/002 | — | **已提**（ns-3 #26） |
+## 2. 全部 PR
 
-顺序：先 U1–U3（只改前端、各自独立、改动小），再 N2+U5（价值最大但跨仓库），其余按需。
+### SimAI（aliyun/SimAI）
 
-## 3. U1–U3 的验证（2026-12-11）
+| PR | 修什么 | 对应 | 依赖 |
+| --- | --- | --- | --- |
+| [#317](https://github.com/aliyun/SimAI/pull/317) | `AS_SEND_LAT` 与时延表按 µs 生效（应为 ns） | FIX-003 | — |
+| [#318](https://github.com/aliyun/SimAI/pull/318) | 集合通信按发起顺序执行（原来后进先出，多路径下相互等死） | FIX-022 | — |
+| [#319](https://github.com/aliyun/SimAI/pull/319) | MTP 的两处数据竞争 | FIX-026、027 | — |
+| [#320](https://github.com/aliyun/SimAI/pull/320) | `GLOBAL_T` 按配置生效（原来强制为 1） | FIX-032 | — |
+| [#321](https://github.com/aliyun/SimAI/pull/321) | PFC 阈值按网卡速率（原来取到 NVLink 速率） | FIX-015 | — |
+| [#322](https://github.com/aliyun/SimAI/pull/322) | 多线程结束时多个线程同时 `exit()` 导致段错误 | 本次新发现 | — |
+| [#323](https://github.com/aliyun/SimAI/pull/323) | 接收端处理跑在发送端线程上：结果不确定、崩溃 | FIX-009 | #322；ns-3 #27 |
+| [#324](https://github.com/aliyun/SimAI/pull/324) | 负载没跑完也返回退出码 0 | FIX-004 的一半 | #322 |
+| [#325](https://github.com/aliyun/SimAI/pull/325) | TP=1 时前向、输入梯度列的 EP 通信一条流也不发 | FIX-019 | **SimCCL #5** |
+| [#326](https://github.com/aliyun/SimAI/pull/326) | NVLink 端口 PFC headroom 太小 | FIX-023 | 与 ns-3 #31 配套 |
+| [#327](https://github.com/aliyun/SimAI/pull/327) | 全网设备共用一个误码随机数对象 | FIX-013 | — |
 
-- 补丁：`docs/upstream/U1-send-lat-unit.patch`、`U2-collective-fifo.patch`、`U3-mtp-races.patch`；标题与英文说明：`docs/upstream/PR-texts.md`。
-- 在上游 `master`（a57d765，子模块取它记录的版本）的副本上：三个补丁各自能单独套用，三种合并顺序都能依次套用（互不冲突）；三者一起套用后 `scripts/build.sh -c ns3` 编译通过（0 个错误）。
-- 上游自带示例（`example/microAllReduce.txt`、`SimAI.conf`、16 卡 Spectrum-X）：原版上游不设 `AS_SEND_LAT` 389,404 µs、`=3000` 85,604 µs；套补丁后 1,991.8 µs、1,688.0 µs，运行正常。U2、U3 的证据取自本项目的 FIX-022、FIX-026/027（当时的代码与上游相同）。
+### ns-3（aliyun/ns-3-alibabacloud）
 
-## 4. 用户操作步骤（以 U1 为例，U2、U3 同理）
+| PR | 修什么 | 对应 | 依赖 |
+| --- | --- | --- | --- |
+| [#26](https://github.com/aliyun/ns-3-alibabacloud/pull/26) | HPCC INT 偏移错误、PFC 恢复时崩溃 | FIX-001、002 | — |
+| [#27](https://github.com/aliyun/ns-3-alibabacloud/pull/27) | MTP 信箱并发插入：多线程段错误或卡死 | FIX-033 | — |
+| [#28](https://github.com/aliyun/ns-3-alibabacloud/pull/28) | 删掉每个交换机里只写不读的 33.6 MB 数组 | FIX-012 | — |
+| [#29](https://github.com/aliyun/ns-3-alibabacloud/pull/29) | “发送完成”报在错误的包上；流大小为 9000 整数倍时永远不报 | 本次新发现（FIX-025 中已含） | — |
+| [#30](https://github.com/aliyun/ns-3-alibabacloud/pull/30) | 包时间向下取整，链路发得比标称速率快（最高 6.6%） | FIX-018 | — |
+| [#31](https://github.com/aliyun/ns-3-alibabacloud/pull/31) | NVSwitch 从不发 PFC，NVLink incast 丢包卡死 | FIX-024 | 与 SimAI #326 配套 |
+| [#32](https://github.com/aliyun/ns-3-alibabacloud/pull/32) | ECN 标记随线程调度变化，多线程结果不确定 | FIX-010 | — |
 
-在仓库外另开一个工作目录做 PR 分支，不动研究用的 `SimAI/` 工作区：
+每个 PR 的问题、复现方法和实测数字都写在它自己的说明里。#313（旧的整分支 PR）已关闭。
+
+## 3. 整体验证（18 个 PR 合在一起）
+
+全部分支能依次合并（ns-3 #28 与 #31 原有一处相邻行冲突，已在 #31 追加提交消掉），合并后编译通过。同一批负载，上游原版与合并版本对比（8 线程；原版各跑 5 次，合并版本跑 3–5 次、另加 1 次单线程）：
+
+| 负载 | 上游原版 | 合并后 |
+| --- | --- | --- |
+| 两层 AllReduce，流大小为 9000 整数倍 | 退出码 0，但只完成 32/64 条流 | 64/64 |
+| 64 GPU HPN，TP8×DP8 AllReduce | 5 次只有 1 次正常结束 | 全部正常，结果一致 |
+| 64 GPU HPN，TP8×EP8 All-to-All | 5 次 5 种结果 | 1 种 |
+| 64 GPU HPN，DP AllReduce | 5 次 5 种结果 | 1 种 |
+| 16 GPU DP AllReduce | 3 种结果 | 1 种 |
+| 其余 3 组（含上游示例 `microAllReduce`） | 一致 | 一致 |
+
+合并版本中单线程与 8 线程的结果逐行相同。机内 7 打 1 的 NVLink incast（测试代码临时注入）零丢包、全部完成。
+
+## 4. 没有提交的，及原因
+
+| 内容 | 原因 |
+| --- | --- |
+| 监控从未启动（FIX-004 另一半，以及依赖它的 FIX-005 至 007） | 启用监控会改变默认行为（生成大量输出文件），应先问维护者是否需要。适合开 issue。 |
+| 持久连接（FIX-025 的其余部分） | 跨两个仓库的大改动，上游自己有未合并的 `SimAI_qpReuse` 分支。适合开 issue 讨论；其中“发送完成”的错误已单独提交（ns-3 #29）。 |
+| 监控文件格式（FIX-008） | 按本项目分析脚本的需要改的。 |
+| `SEED`、流注入、部分 GPU、RC2/RC3 基线、优先级、coflow（FIX-011、014、017、020、021、028–030） | 研究专用功能。 |
+| release 编译（FIX-016） | 上游有意用 debug。 |
+| 网卡令牌桶限速（FIX-031） | 改变了 HPCC 原版语义。 |
+
+issue 草稿（监控）：
+
+> The queue / bandwidth / rate / CNP monitors configured in `SimAI.conf` never produce data: `schedule_monitor()` in `network_frontend/ns3/common.h` has no caller. Is this intentional? If not, I can send a PR.
+
+## 5. 顺带看到、未核实的问题
+
+- `HAS_WIN 0` 时上游原版段错误（未查原因）。
+- 配置里 `FLOW_FILE` / `TRACE_FILE` 指向的文件不存在时可能死循环。
+- PINT（`CC_MODE 10`）仍用 `rand()`，多线程下不可复现。
+
+## 6. 本地工作目录
+
+| 目录 | 内容 |
+| --- | --- |
+| `~/research/projects/simai-pr` | 上游原版 SimAI，已编译，做对照用 |
+| `~/research/projects/simai-pr-b` | SimAI PR 分支与增量编译试验树 |
+| `~/research/projects/simai-pr-c` | 之前排查用的插桩树 |
+| `~/research/projects/ns3-pr` | ns-3 PR 分支 |
+
+PR 分支都已推到 GitHub（SimAI 在 `zy-potato/SimAI-Sender`，ns-3 在 `zy-potato/ns-3-alibabacloud`），本地目录可随时删。处理评审意见时还用得上，建议 PR 合并后再删：
 
 ```bash
 cd /home/zy/research/projects/network-sim/SimAI
-git fetch upstream
-git worktree add ~/research/projects/simai-pr -b pr/send-lat-unit upstream/master
-cd ~/research/projects/simai-pr
-git apply /home/zy/research/projects/network-sim/docs/upstream/U1-send-lat-unit.patch
-git commit -am "fix(ns3): AS_SEND_LAT and the send_lat tables take effect in µs instead of ns"
-git push sender pr/send-lat-unit
-# U2：回到 upstream/master 另起分支
-git switch -c pr/collective-fifo upstream/master
-git apply /home/zy/research/projects/network-sim/docs/upstream/U2-collective-fifo.patch
-git commit -am "fix(ns3): run each rank's collectives in issue order (FIFO), avoiding cross-rank deadlocks"
-git push sender pr/collective-fifo
-# U3
-git switch -c pr/mtp-races upstream/master
-git apply /home/zy/research/projects/network-sim/docs/upstream/U3-mtp-races.patch
-git commit -am "fix(ns3): two data races under MTP (shared map insert in SendFlow, boostedTick on a deleted Sys)"
-git push sender pr/mtp-races
+for w in simai-pr simai-pr-b simai-pr-c; do git worktree remove --force ~/research/projects/$w; done
+git -C ns-3-alibabacloud worktree remove --force ~/research/projects/ns3-pr
 ```
 
-然后在 GitHub 上分别开 PR：base `aliyun/SimAI:master`，compare `zy-potato/SimAI-Sender:pr/...`，标题和说明复制 `docs/upstream/PR-texts.md` 的对应一节。全部做完后可删除工作目录：`git -C /home/zy/research/projects/network-sim/SimAI worktree remove ~/research/projects/simai-pr`。
-
-关闭 #313 时可留言：
-
-> Closing this in favor of smaller, self-contained PRs against `master` (one fix each, with measurements): #U1, #U2, #U3 (more to follow, including the ns-3 side). This branch also carries research-only changes and points the submodules to personal forks, so it is not meant to be merged as is.
+`docs/upstream/` 下的 U1–U3 补丁和 `PR-texts.md` 是 2026-12-11 的准备材料，内容已在 #317–#319 里。

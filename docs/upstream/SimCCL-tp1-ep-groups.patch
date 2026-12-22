@@ -1,0 +1,42 @@
+From cd5ca7f3ab20372a709bf629a5d01b608efcf107 Mon Sep 17 00:00:00 2001
+From: zy-potato <wangzhiyong2046@icloud.com>
+Date: Fri, 18 Dec 2026 16:49:36 +0800
+Subject: [PATCH] fix(v2.30): build EP and DP_EP groups when TP = 1
+
+The EP and DP_EP groups are assembled from the TP groups (EP adjacent TP groups,
+DP_EP every EP-th TP group). With TP = 1 no TP group is created, AllTPGroups is
+empty, and so no EP or DP_EP group is built: an EP collective (e.g. ALLTOALL_EP
+of an MoE layer) then produces an empty flow model, and a DP_EP collective falls
+back to another, much larger group. Nothing is reported.
+
+With TP = 1, let every rank stand for its own TP group while building EP and
+DP_EP (it is not registered as a group). EP groups are then EP consecutive
+ranks and DP_EP groups the ranks EP apart, as in Megatron with TP = 1. TP > 1
+does not enter the new code.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/mock/v2.30/MockNcclGroup.cc | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/mock/v2.30/MockNcclGroup.cc b/src/mock/v2.30/MockNcclGroup.cc
+index 73e1df6..7b2a614 100644
+--- a/src/mock/v2.30/MockNcclGroup.cc
++++ b/src/mock/v2.30/MockNcclGroup.cc
+@@ -105,6 +105,13 @@ namespace MockNccl {
+         AllTPGroups[it->second.group_index]=it->second;
+       }
+     }
++    // with TP = 1 no TP group exists, so the EP and DP_EP groups below came out empty. Each rank then
++    // stands for its own TP group (used only to build EP and DP_EP; it is not registered as a group).
++    if(_TP_size == 1){
++      for(int r = 0; r < _ngpus; r++){
++        AllTPGroups[r] = GroupInfo(r, TP, 1, 1, {r}, {});
++      }
++    }
+     if(_EP_size>1){
+       int TP_idx=0;
+       std::set<int> EPnodes;
+-- 
+2.34.1
+

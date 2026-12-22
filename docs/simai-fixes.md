@@ -2443,9 +2443,29 @@ void LogicalProcess::ScheduleWithContext (LogicalProcess *remote, ...) {
 
 ## 待提交上游的修复
 
-本项目发现的上游 SimAI 缺陷，在本仓库的 fork 中修复并按上表登记，以后统一向上游提 PR（用户 2026-12-17）。
+本项目发现的上游 SimAI 缺陷，在本仓库的 fork 中修复并按上表登记，向上游提 PR（用户 2026-12-17）。**2026-12-22 已全部提交**，清单、依赖与后续事项见 [upstream-prs.md](upstream-prs.md)。
 
-| 编号 | 上游位置 | PR 时注意 |
-| --- | --- | --- |
-| FIX-032 | `common.h` `ReadConf` | 同时改样例 `inputs/config/SimAI.conf` 的 `GLOBAL_T`，保持样例行为 |
-| FIX-033 | ns-3 `mtp/model/logical-process.cc` | 上游 MTP 模块的缺陷；说明非邻居 LP 的事件来自前端（流完成、依赖通知），附压力测试 |
+| 编号 | 上游 PR |
+| --- | --- |
+| FIX-001、002 | ns-3 #26 |
+| FIX-003 | SimAI #317 |
+| FIX-004（退出码部分） | SimAI #324 |
+| FIX-009 | SimAI #323（依赖 ns-3 #27） |
+| FIX-010 | ns-3 #32（只含 ECN；PINT 未提） |
+| FIX-012 | ns-3 #28 |
+| FIX-013 | SimAI #327 |
+| FIX-015 | SimAI #321 |
+| FIX-018 | ns-3 #30 |
+| FIX-019 | SimAI #325（依赖 SimCCL #5） |
+| FIX-022 | SimAI #318 |
+| FIX-023、024 | SimAI #326、ns-3 #31 |
+| FIX-026、027 | SimAI #319 |
+| FIX-032 | SimAI #320 |
+| FIX-033 | ns-3 #27 |
+
+提交时另外发现、本仓库已覆盖的两处上游缺陷（没有单独的 FIX 编号）：
+
+- 多线程结束时多个线程同时调用 `exit()`，段错误（SimAI #322）。本仓库在加 FIX-014 时于 `entry.h` `finish_simulation()` 加过 `finishing.exchange(true)` 保护，当时未登记。
+- “发送完成”对每个小于 9000 B 的包都回调，流大小为 9000 整数倍且 MTU 9000 时永远不报（ns-3 #29）。本仓库 FIX-025 已改为按消息报告。
+
+未提交的及原因见 `upstream-prs.md` 第 4 节。

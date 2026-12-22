@@ -1,6 +1,6 @@
 # HANDOFF：当前状态与下一步
 
-> 最后更新：2026-12-18。新会话先读本文件；规则和命令见 [CLAUDE.md](CLAUDE.md)。
+> 最后更新：2026-12-22。新会话先读本文件；规则和命令见 [CLAUDE.md](CLAUDE.md)。
 > 维护方式：每次会话结束前更新第 1、2、5、6 节，并在第 8 节最上面加一条日志（可用 `/handoff`）。
 
 ## 1. 一句话状态
@@ -27,6 +27,7 @@
 - 已提交并推送（2026-12-17）：SimAI `8d4d801`（FIX-032：`GLOBAL_T` 按配置使用），根仓库登记 FIX-032 与指针。
 - 已提交并推送（2026-12-18）：根仓库，S5 Incast 理想时间勘误（只改分析脚本与文档，SimAI 三层未动）。
 - 已提交并推送（2026-12-18，Pronoia 推敲中发现的平台缺陷，CLAUDE.md 规则 1 的例外）：ns-3 `52fe1cb`（FIX-033：MTP 非相邻 LP 的事件并发插入对方信箱 `std::map`，偶发卡住或段错误；结果逐字节不变），SimAI `a8ba6ac`（指针），根仓库登记 FIX-033。
+- 已提交并推送（2026-12-22）：根仓库，上游 PR 清单与登记（只改文档与备用补丁，SimAI 三层源码未动）。上游 PR 分支在 `zy-potato/SimAI-Sender`、`zy-potato/ns-3-alibabacloud` 的 `pr/*`。
 
 ## 3. 平台状态（相对课题实验）
 
@@ -95,7 +96,7 @@
 
 1. **进入 RC1：Pronoia 在独立的推敲环境中进行**（用户 2026-12-17 决定）：`~/research/projects/SimAI-Pronoia/{Pronoia, network-sim}`，进度、阶段 0–9 与规则见 `SimAI-Pronoia/Pronoia/HANDOFF.md`（通过 Remote 新建的会话 cwd 在本仓库，先读 `SimAI-Pronoia/Pronoia/CLAUDE.md` 与其 HANDOFF，用绝对路径工作）。本仓库在定型前对 Pronoia 只读。定型后的并入原则：先把思路与 `research-plan.md` 4.2 节的 RC1 路线（首 RTT 队列增长模型 → 闭环控制器 → 先验起点 → 训/推分参数 → 一致性校验与回退 → 热启动）对齐，写 `docs/rc1-pronoia.md`（设计、实现位置、验证与消融计划），再改代码（新 `CC_MODE`，在 `SimAI/ns-3-alibabacloud/` 的 `rdma-hw` 中，功能分支 `feat/rc1-pronoia`）。对照数据：`1213-p0-s5-incast` 与 `1212-p0-s5-train` 的 `trm-*`（`s5-matrix.md` 第 10 节）；改共用平台代码后用 `determinism.py --compare` 与抽样运行确认基线不变。
 2. RC3 开工前查清 ByteScheduler 式在 `p0-s5-inferkv` 上的异常（`s5-matrix.md` 9.5 节）。
-3. 上游 PR：见 [docs/upstream-prs.md](docs/upstream-prs.md)。
+3. 上游 PR：18 个已开（2026-12-22），只等维护者审查；用户要做的事见 [docs/upstream-prs.md](docs/upstream-prs.md) 第 1 节（收到评审意见时处理；4–6 周后看 SimCCL #5；上游 issue 是否开）。
 4. 写论文时说明：TIMELY/DCQCN 参数未随 400G 缩放（`s2-network.md` 7.6）；HPCC 多跳利用率约 0.90（7.8）；集合通信按发起顺序执行（FIX-022）、按连接按序发送（FIX-025）；训练只仿真最后一个微批的窗口（`s3-workload.md` 7.3、7.4）；HPCC 与严格优先级的优先级反转（`s4-baselines.md` 第 7 节，S5 中在真实负载上出现）；网卡令牌桶限速（FIX-031）；ByteScheduler 式的 credit 与块大小为固定值（原系统自动调）。
 
 ## 5.1 S3 的已定事项（用户 2026-11-27）
@@ -120,6 +121,8 @@
 - 拓扑生成器：`SimAI/astra-sim-alibabacloud/inputs/topo/gen_Topo_Template.py`，S1 的参数在 `SimAI-exp/topo/s1/gen.sh`。
 
 ## 8. 会话日志（新的在上）
+
+- **2026-12-22（上游 PR 批量提交，自主）**：用户要求无人值守提交所有可提交的 PR。新开 15 个（SimAI #320–#327、ns-3 #27–#32），连同此前的 #317–#319、#26 共 18 个，CLA 通过、无冲突。提交前逐个在上游代码上复现并验证；另发现两处未登记的上游缺陷（并发 `exit()`、“发送完成”报错包）和一处退出码问题。全部合在一起做过集成回归（原版多线程 1/5 正常结束或 5 种结果的负载，合并后结果一致）。研究平台源码未改，实验结果不受影响。清单与后续事项见 `docs/upstream-prs.md`；PR 工作目录 `~/research/projects/{simai-pr,simai-pr-b,simai-pr-c,ns3-pr}` 暂留。
 
 - **2026-12-18（章节与场景的主次划分，用户确定）**：三项内容按问题机理划分（发多快 / 走哪条路 / 谁先发），不按场景划分。第 3–5 章每项只做一个主场景（完整对比、消融、敏感性）和一个次场景（证明通用）：RC1 训练 TR-M 与 N 打 1（主）、推理 P→D Incast（次）；RC2 训练 TR-D/TR-M（主）、MX-sep（次）；RC3 MX-shared（主）、KV 加重推理（次）。第 6 章联合评估在训练、推理、训推混合三个场景都做（训推混合为重点），配置为基线组合、单独开启每一项、三者全开、逐一关闭；单独开启的配置兼作各项在其余场景不劣于基线的证明。写入 `scenario-plan.md` 4.4 节、`research-plan.md` 0.2 与 4.2 节、CLAUDE.md。三项是否同时开发、所有仿真共用一个总内存上限（user slice）暂不决定。注意：ns-3 工作树中有另一会话未提交的 FIX-033（`mtp/model/logical-process.*`），本次未动。
 
